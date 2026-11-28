@@ -139,6 +139,7 @@ namespace PopcapPatches.Tests
   /// throwaway registry key and backups in a temporary folder. The real game
   /// and its settings are never touched.
   /// </summary>
+  [Collection("Shared backup folder and registry")]
   public class FixUndoRoundTripTests : IDisposable
   {
     const string FakeName = "PopcapPatchesSelfTest";
@@ -259,6 +260,107 @@ namespace PopcapPatches.Tests
       Assert.Equal(GameState.Fixed, GameFixer.Analyze(game).State);
       GameFixer.Undo(game, _ => { });
       Assert.Equal(original, File.ReadAllBytes(exe));
+    }
+  }
+}
+
+namespace PopcapPatches.Tests
+{
+  [Collection("Shared backup folder and registry")]
+  public class FullScreenDepthTests : IDisposable
+  {
+    static readonly string Common = @"C:\Program Files (x86)\Steam\steamapps\common";
+    const string FakeName = "PopcapPatchesDepthTest";
+    const string FakeKey = @"Software\Steam\" + FakeName;
+    readonly string temp = Path.Combine(Path.GetTempPath(), "PopcapPatchesDepth-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+    readonly string originalRoot = BackupStore.Root;
+
+    public void Dispose()
+    {
+      BackupStore.Root = originalRoot;
+      Registry.CurrentUser.DeleteSubKeyTree(FakeKey, false);
+      if (Directory.Exists(temp)) Directory.Delete(temp, true);
+    }
+
+    [Fact]
+    public void Zuma_Deluxe_asks_for_16_bit_and_newer_games_are_left_alone()
+    {
+      byte[] deluxe = Originals.Get(Path.Combine(Common, @"Zuma Deluxe\Zuma.exe"));
+      if (deluxe != null)
+      {
+        var depth = FullScreenDepth.Find(GameFile.Load(deluxe));
+        Assert.NotNull(depth);
+        Assert.Equal(16, depth.Bits);
+        var patched = FullScreenDepth.Find(GameFile.Load(depth.ApplyTo(deluxe)));
+        Assert.True(patched.Is32Bit);
+      }
+      byte[] revenge = Originals.Get(Path.Combine(Common, @"Zuma's Revenge\ZumasRevenge.exe"));
+      if (revenge != null)
+        Assert.Null(FullScreenDepth.Find(GameFile.Load(revenge))); // Direct3D 9 engine picks its own mode
+      byte[] pvz = Originals.Get(Path.Combine(Common, @"Plants Vs Zombies\PlantsVsZombies.exe"));
+      if (pvz != null)
+        Assert.Null(FullScreenDepth.Find(GameFile.Load(pvz)));
+    }
+
+    [Fact]
+    public void Fixing_Zuma_Deluxe_sets_32_bit_full_screen_and_the_windows_cursor_then_undo_restores()
+    {
+      byte[] original = Originals.Get(Path.Combine(Common, @"Zuma Deluxe\Zuma.exe"));
+      if (original == null) return;
+
+      Directory.CreateDirectory(temp);
+      BackupStore.Root = Path.Combine(temp, "backups");
+      string exe = Path.Combine(temp, FakeName + ".exe");
+      File.WriteAllBytes(exe, original);
+      using (var key = Registry.CurrentUser.CreateSubKey(FakeKey))
+      {
+        key.SetValue("ScreenMode", 0, RegistryValueKind.DWord);
+        key.SetValue("CustomCursors", 1, RegistryValueKind.DWord);
+        key.SetValue("Is3D", 1, RegistryValueKind.DWord);
+      }
+      var game = new GameInstall { Name = "Depth test", ExePath = exe };
+
+      var before = GameFixer.Analyze(game);
+      Assert.False(before.UsesDirect3D9);
+      Assert.False(before.Depth.Is32Bit);
+
+      var log = new List<string>();
+      GameFixer.Fix(game, new FixOptions(), log.Add);
+
+      var after = GameFixer.Analyze(game);
+      Assert.True(after.Depth.Is32Bit);
+      Assert.True(after.Scan.Sites.All(s => s.Patched));
+      Assert.Contains(log, l => l.Contains("32-bit colour in full screen"));
+      using (var key = Registry.CurrentUser.OpenSubKey(FakeKey))
+        Assert.Equal(0, key.GetValue("CustomCursors")); // Windows cursor recommended for this engine
+
+      // Only the expected bytes differ: three jumps (8 bytes) and the colour depth.
+      byte[] patched = File.ReadAllBytes(exe);
+      Assert.Equal(original.Length, patched.Length);
+      Assert.InRange(original.Zip(patched, (x, y) => x != y ? 1 : 0).Sum(), 4, 9);
+
+      GameFixer.Undo(game, log.Add);
+      Assert.Equal(original, File.ReadAllBytes(exe));
+      using (var key = Registry.CurrentUser.OpenSubKey(FakeKey))
+        Assert.Equal(1, key.GetValue("CustomCursors"));
+    }
+
+    [Fact]
+    public void The_game_cursor_can_be_chosen_explicitly()
+    {
+      byte[] original = Originals.Get(Path.Combine(Common, @"Zuma Deluxe\Zuma.exe"));
+      if (original == null) return;
+      Directory.CreateDirectory(temp);
+      BackupStore.Root = Path.Combine(temp, "backups");
+      string exe = Path.Combine(temp, FakeName + ".exe");
+      File.WriteAllBytes(exe, original);
+      Registry.CurrentUser.CreateSubKey(FakeKey).Dispose();
+      var game = new GameInstall { Name = "Depth test", ExePath = exe };
+
+      GameFixer.Fix(game, new FixOptions { Cursor = CursorChoice.Game, FullScreen32Bit = false }, _ => { });
+      using (var key = Registry.CurrentUser.OpenSubKey(FakeKey))
+        Assert.Equal(1, key.GetValue("CustomCursors"));
+      Assert.False(GameFixer.Analyze(game).Depth.Is32Bit);
     }
   }
 }

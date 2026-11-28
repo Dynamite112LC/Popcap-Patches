@@ -58,6 +58,10 @@ namespace PopcapPatches
     public bool CanFix => Analysis.CanFix;
     public bool CanUndo => Analysis.HasBackup;
     public bool SupportsHiRes => Analysis.SupportsHiRes;
+    public bool HasFullScreenDepth => Analysis.Depth != null;
+    public string RecommendedCursorText => Analysis.RecommendsGameCursor
+      ? "Recommended for this game (its own cursor)"
+      : "Recommended for this game (Windows cursor)";
 
     public string Badge
     {
@@ -156,6 +160,7 @@ namespace PopcapPatches
           "Game-drawn cursor: " + OnOff(Analysis.CustomCursors),
         };
         if (Analysis.SupportsHiRes) lines.Add("High-resolution graphics: " + OnOff(Analysis.HiRes));
+        if (Analysis.Depth != null) lines.Add("Full-screen colour: " + (Analysis.Depth.Is32Bit ? "32-bit" : "16-bit (emulated by Windows, can flicker)"));
         if (!string.IsNullOrEmpty(Analysis.Warning)) lines.Add("Game's warning: " + Analysis.Warning);
         return string.Join(Environment.NewLine, lines);
       }
@@ -233,7 +238,9 @@ namespace PopcapPatches
     // What "Fix this game" will do.
     public bool Enable3D { get; set; } = true;
     public bool RemoveCardWarning { get; set; } = true;
-    public bool GameCursor { get; set; } = true;
+    public bool FullScreen32Bit { get; set; } = true;
+    /// <summary>0 = recommended for this game, 1 = Windows cursor, 2 = the game's own cursor.</summary>
+    public int CursorIndex { get; set; }
     public bool HiRes { get; set; } = true;
     /// <summary>0 = leave as it is, 1 = window, 2 = full screen.</summary>
     public int ScreenIndex { get; set; }
@@ -304,7 +311,8 @@ namespace PopcapPatches
     {
       Enable3D = Enable3D,
       RemoveCardWarning = RemoveCardWarning,
-      GameCursor = GameCursor,
+      Cursor = CursorIndex == 1 ? CursorChoice.Windows : CursorIndex == 2 ? CursorChoice.Game : CursorChoice.Recommended,
+      FullScreen32Bit = FullScreen32Bit,
       HiRes = HiRes,
       Screen = ScreenIndex == 1 ? ScreenChoice.Windowed : ScreenIndex == 2 ? ScreenChoice.FullScreen : ScreenChoice.Keep,
     };

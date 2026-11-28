@@ -84,7 +84,19 @@
         <TextBlock Text="What to fix" FontWeight="SemiBold" Margin="0,18,0,4" />
         <CheckBox IsChecked="{Binding Enable3D}" IsEnabled="{Binding NotBusy}" Content="Turn on smooth 3D graphics" />
         <CheckBox IsChecked="{Binding RemoveCardWarning}" IsEnabled="{Binding NotBusy}" Content="Remove the &#x201C;unsupported video card&#x201D; warning" />
-        <CheckBox IsChecked="{Binding GameCursor}" IsEnabled="{Binding NotBusy}" Content="Let the game draw its own cursor (helps when the pointer flickers or disappears)" />
+        <CheckBox
+          IsChecked="{Binding FullScreen32Bit}"
+          IsEnabled="{Binding NotBusy}"
+          Visibility="{Binding Selected.HasFullScreenDepth, Converter={StaticResource Visible}}"
+          Content="Use 32-bit colour in full screen (stops flicker caused by Windows' 16-bit emulation)" />
+        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+          <TextBlock Text="Cursor:" VerticalAlignment="Center" Margin="0,0,8,0" />
+          <ComboBox SelectedIndex="{Binding CursorIndex}" IsEnabled="{Binding NotBusy}" MinWidth="260">
+            <ComboBoxItem Content="{Binding Selected.RecommendedCursorText}" />
+            <ComboBoxItem Content="Windows cursor (smoothest)" />
+            <ComboBoxItem Content="The game's own cursor" />
+          </ComboBox>
+        </StackPanel>
         <CheckBox
           IsChecked="{Binding HiRes}"
           IsEnabled="{Binding NotBusy}"

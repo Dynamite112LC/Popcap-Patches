@@ -31,7 +31,8 @@ Game not listed (disc, PopCap or other download)? Press **Add a game file…** o
 | --- | --- |
 | Turn on smooth 3D graphics | Removes the video memory test, turns 3D on, and makes the game re-test your card |
 | Remove the "unsupported video card" warning | Removes the warning that discourages 3D on cards the game does not know |
-| Let the game draw its own cursor | Turns on the game's built-in cursor. Helps when the pointer flickers or disappears in full screen |
+| Use 32-bit colour in full screen | Older games (for example Zuma Deluxe) ask for 16-bit colour in full screen, which Windows can only emulate. This makes them ask for 32-bit instead. See [Zuma Deluxe in full screen](#zuma-deluxe-in-full-screen) |
+| Cursor | **Recommended** picks per game: the Windows cursor for older DirectDraw games, whose own cursor flickers, and the game's own cursor for Direct3D 9 games such as Zuma's Revenge, where the Windows cursor can vanish in full screen |
 | Use high-resolution graphics | Turns on the sharper art in games that have it (for example Zuma's Revenge) and relaxes the rule that only allows it on NVIDIA and ATI cards. See [High resolution in Zuma's Revenge](#high-resolution-in-zumas-revenge) |
 | Screen | Sets whether the game starts in a window or full screen |
 
@@ -48,13 +49,24 @@ The tool finds the tests by looking for the game's own error messages, so it is 
 
 | Game | Result |
 | --- | --- |
-| Zuma Deluxe | All tests found |
+| Zuma Deluxe | All tests found; full screen switched to 32-bit colour with the Windows cursor |
 | Zuma's Revenge | All tests found, `compat.cfg` updated for 3D and high resolution |
 | Plants vs. Zombies: Game of the Year | All tests found (the previous version of this tool could not patch it) |
 
 Games reported to work with the previous version (Bejeweled 2, 3, Blitz and Twist; Peggle Deluxe and Nights) use the same engine and the earlier patterns are kept as a fallback.
 
 If your game says **Version not recognised**, press **Copy report** and paste it into a new issue. The report has the bytes around each test and your graphics card, which is enough to add support. It contains no game files and no player names.
+
+## Zuma Deluxe in full screen
+
+Zuma Deluxe and other games built on the older PopCap framework had two full-screen problems on Windows 10 and 11, and the tool now fixes both without any wrapper DLL:
+
+- **16-bit colour.** The framework hard-codes full screen as 640x480 in 16-bit colour. No modern display offers 16-bit, so Windows wraps the game in its colour-conversion layer (`DWM8And16BitMitigation`, which Windows adds by itself). The tool changes the one byte that requests 16-bit to 32. It finds that byte by the framework's code pattern, not a fixed address, and leaves Direct3D 9 games alone.
+- **The game's own cursor.** With custom cursors on, a separate thread paints the cursor straight onto the screen surface, outside the game's normal drawing, while holding the display lock. Under Windows' full-screen emulation this flickers, and with overlays or wrappers it can deadlock the game. With the Windows cursor the thread stays idle.
+
+Tested on Steam Zuma Deluxe (Intel Iris Xe, 1920x1080): full screen in 32-bit colour with 3D on, a smooth cursor, and no freezes. The game only renders at 640x480 (4:3), so it shows black bars on a widescreen display. To fill the screen instead, set your graphics driver's scaling to "Stretch". The picture will look wide.
+
+Wrappers were tried and are not used. dgVoodoo2 fixed the shape, but the cursor still flickered and the game froze within a minute; the freezes involved the Steam overlay's cursor hooks. If you add a DirectDraw wrapper yourself, turn off the Steam overlay for that game. For a borderless window, [DDrawCompat](https://github.com/narzoul/DDrawCompat) has a report of Zuma Deluxe working perfectly on Windows 11.
 
 ## High resolution in Zuma's Revenge
 
@@ -69,7 +81,7 @@ After fixing, the first start re-tests your graphics card, so judge 3D and the c
 
 ## Known limits
 
-- **Full screen in Zuma Deluxe and the Peggle games:** the old full-screen mode these games use does not combine with 3D on modern Windows. Play in a window, or use a DirectDraw wrapper such as [dgVoodoo2](https://github.com/dege-diosg/dgVoodoo2) or [DxWrapper](https://github.com/elishacloud/dxwrapper) for borderless full screen. Store versions run the game from `C:\ProgramData\PopCap Games\<Game>\popcapgame1.exe`, so a wrapper DLL placed only in the Steam folder is not loaded.
+- **Full screen in older games:** fixed for Zuma Deluxe (see above). Other old games such as the Peggle series are untested; if full screen misbehaves, play in a window. Store versions run the game from `C:\ProgramData\PopCap Games\<Game>\popcapgame1.exe`, so a wrapper DLL placed only in the Steam folder is not loaded.
 - **Aspect ratio:** in full screen these 4:3 games may be stretched or cropped on wide screens. A wrapper set to keep the aspect ratio fixes this.
 - **Laptops with two graphics chips:** the game remembers its 3D test per graphics chip. If it starts on the other chip it tests again.
 - **Peggle on Steam:** if a patched Peggle reports *Unable to load Steam.dll*, see [this Steam guide](https://steamcommunity.com/sharedfiles/filedetails/?id=2328380020).

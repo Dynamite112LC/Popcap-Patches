@@ -10,11 +10,22 @@ namespace PopcapPatches.Core
 {
   enum ScreenChoice { Keep, Windowed, FullScreen }
 
+  /// <summary>
+  /// Which cursor the game shows. Older DirectDraw games draw their own cursor
+  /// from a separate thread straight onto the screen, which flickers on modern
+  /// Windows, so the Windows cursor is better there. Direct3D 9 games draw
+  /// their own cursor reliably, and some (Zuma's Revenge) hide the Windows one
+  /// in full screen, so their own cursor is better there.
+  /// </summary>
+  enum CursorChoice { Recommended, Windows, Game }
+
   sealed class FixOptions
   {
     public bool Enable3D = true;
     public bool RemoveCardWarning = true;
-    public bool GameCursor = true;
+    public CursorChoice Cursor = CursorChoice.Recommended;
+    /// <summary>Ask for 32-bit colour in full screen instead of the emulated 16-bit (older games only).</summary>
+    public bool FullScreen32Bit = true;
     public bool HiRes = true;
     public ScreenChoice Screen = ScreenChoice.Keep;
   }
@@ -50,11 +61,15 @@ namespace PopcapPatches.Core
     public bool HasCompat, CompatModified, CompatControlsHiRes;
     public bool HasBackup, HasOriginalBackup;
     public bool UsesSteamApi;
+    public bool UsesDirect3D9;
+    /// <summary>The full-screen colour setting, or null when the game has none the tool can change.</summary>
+    public FullScreenDepth Depth;
     public bool IsRunning;
     public GameState State;
 
     public bool SupportsHiRes => CompatControlsHiRes || HiRes != null;
     public bool CanFix => State != GameState.Unreadable;
+    public bool RecommendsGameCursor => UsesDirect3D9;
   }
 
   static class GameFixer
@@ -72,6 +87,8 @@ namespace PopcapPatches.Core
         a.File = GameFile.Load(data);
         a.Scan = CheckFinder.Scan(a.File);
         a.UsesSteamApi = MentionsSteamApi(a.File);
+        a.UsesDirect3D9 = FullScreenDepth.UsesDirect3D9(a.File);
+        a.Depth = FullScreenDepth.Find(a.File);
       }
       catch (PatchException e) { a.Error = e.Message; }
       catch (IOException e) { a.Error = e.Message; }
@@ -174,7 +191,9 @@ namespace PopcapPatches.Core
       }
       if (options.RemoveCardWarning) wanted.AddRange(scan.For(CheckKind.VideoCard));
 
-      bool changesFile = wanted.Any(s => !s.Patched);
+      var depth = options.FullScreen32Bit ? FullScreenDepth.Find(file) : null;
+      bool changesDepth = depth != null && !depth.Is32Bit;
+      bool changesFile = wanted.Any(s => !s.Patched) || changesDepth;
       if (changesFile || scan.Sites.Any(s => s.Patched))
       {
         // A changed file must also pass the game's own "has this file been changed" check.
@@ -183,15 +202,21 @@ namespace PopcapPatches.Core
           log("Note: this version's file-change check was not found. If the game will not start, press Undo.");
       }
 
-      if (wanted.Any(s => !s.Patched))
+      if (wanted.Any(s => !s.Patched) || changesDepth)
       {
         byte[] patched = Patcher.Apply(original, wanted);
-        var check = CheckFinder.Scan(GameFile.Load(patched));
+        if (changesDepth) patched = depth.ApplyTo(patched);
+        var patchedFile = GameFile.Load(patched);
+        var check = CheckFinder.Scan(patchedFile);
         foreach (var kind in wanted.Select(s => s.Check).Distinct())
           if (!check.IsPatched(kind))
             throw new PatchException("The patch did not verify (" + kind + "), so nothing was written.");
+        if (changesDepth && FullScreenDepth.Find(patchedFile)?.Is32Bit != true)
+          throw new PatchException("The full-screen colour change did not verify, so nothing was written.");
         ReplaceFile(game.ExePath, patched);
-        log("Game file patched (" + string.Join(", ", wanted.Where(s => !s.Patched).Select(s => Describe(s.Check)).Distinct()) + ").");
+        var parts = wanted.Where(s => !s.Patched).Select(s => Describe(s.Check)).Distinct().ToList();
+        if (changesDepth) parts.Add("32-bit colour in full screen");
+        log("Game file patched (" + string.Join(", ", parts) + ").");
       }
       else if (wanted.Count > 0)
       {
@@ -210,8 +235,10 @@ namespace PopcapPatches.Core
         // A display change left unconfirmed makes the game undo it on the next start.
         if (registry.GetInt(GameRegistry.NeedsConfirmation) == 1)
           registry.SetInt(GameRegistry.NeedsConfirmation, 0);
-        if (options.GameCursor && registry.SetInt(GameRegistry.CustomCursors, 1))
-          log("Game-drawn cursor turned on.");
+        bool gameCursor = options.Cursor == CursorChoice.Game
+          || (options.Cursor == CursorChoice.Recommended && FullScreenDepth.UsesDirect3D9(file));
+        if (registry.SetInt(GameRegistry.CustomCursors, gameCursor ? 1 : 0))
+          log(gameCursor ? "The game's own cursor turned on." : "Windows cursor turned on (smooth in full screen).");
         if (options.Screen != ScreenChoice.Keep)
         {
           registry.SetInt(GameRegistry.ScreenMode, options.Screen == ScreenChoice.FullScreen ? 1 : 0);
