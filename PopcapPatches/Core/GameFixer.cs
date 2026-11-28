@@ -1,0 +1,367 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Text;
+
+namespace PopcapPatches.Core
+{
+  enum ScreenChoice { Keep, Windowed, FullScreen }
+
+  sealed class FixOptions
+  {
+    public bool Enable3D = true;
+    public bool RemoveCardWarning = true;
+    public bool GameCursor = true;
+    public bool HiRes = true;
+    public ScreenChoice Screen = ScreenChoice.Keep;
+  }
+
+  enum GameState
+  {
+    Unreadable,
+    /// <summary>None of the checks could be located in this version.</summary>
+    Unrecognised,
+    /// <summary>The game has recorded a 3D failure and is not patched.</summary>
+    Blocked,
+    /// <summary>It was fixed before, but the original file is back (Steam update or verify).</summary>
+    Reverted,
+    /// <summary>Not patched, and the game is not reporting a problem.</summary>
+    Optional,
+    Fixed,
+    /// <summary>Patched, yet the game still records a 3D failure.</summary>
+    FixedButFailing,
+  }
+
+  /// <summary>Everything the tool knows about one game right now. Read-only: analysing never changes anything.</summary>
+  sealed class GameAnalysis
+  {
+    public GameInstall Game;
+    public string Error;
+    public GameFile File;
+    public CheckScan Scan = new CheckScan();
+    public string Sha256;
+    public GameRegistry Registry = new GameRegistry();
+    public string FailureReason;
+    public string Warning;
+    public int? Is3D, ScreenMode, CustomCursors, HiRes;
+    public bool HasCompat, CompatModified, CompatControlsHiRes;
+    public bool HasBackup, HasOriginalBackup;
+    public bool UsesSteamApi;
+    public bool IsRunning;
+    public GameState State;
+
+    public bool SupportsHiRes => CompatControlsHiRes || HiRes != null;
+    public bool CanFix => State != GameState.Unreadable;
+  }
+
+  static class GameFixer
+  {
+    public static string ToolVersion =>
+      Assembly.GetExecutingAssembly().GetName().Version.ToString(3);
+
+    public static GameAnalysis Analyze(GameInstall game)
+    {
+      var a = new GameAnalysis { Game = game };
+      try
+      {
+        byte[] data = System.IO.File.ReadAllBytes(game.ExePath);
+        a.Sha256 = BackupStore.Sha256(data);
+        a.File = GameFile.Load(data);
+        a.Scan = CheckFinder.Scan(a.File);
+        a.UsesSteamApi = MentionsSteamApi(a.File);
+      }
+      catch (PatchException e) { a.Error = e.Message; }
+      catch (IOException e) { a.Error = e.Message; }
+      catch (UnauthorizedAccessException e) { a.Error = e.Message; }
+
+      a.Registry = GameRegistry.Find(game.ExeBaseName);
+      a.FailureReason = a.Registry.GetTest3D("FailureReason");
+      a.Warning = a.Registry.GetTest3D("Warning");
+      a.Is3D = a.Registry.GetInt(GameRegistry.Is3D);
+      a.ScreenMode = a.Registry.GetInt(GameRegistry.ScreenMode);
+      a.CustomCursors = a.Registry.GetInt(GameRegistry.CustomCursors);
+      a.HiRes = a.Registry.GetInt(GameRegistry.HiRes);
+
+      string compat = Path.Combine(game.Folder, CompatConfig.FileName);
+      if (System.IO.File.Exists(compat))
+      {
+        try
+        {
+          string text = System.IO.File.ReadAllText(compat, CompatConfig.FileEncoding);
+          a.HasCompat = true;
+          a.CompatModified = CompatConfig.IsModified(text);
+          a.CompatControlsHiRes = CompatConfig.ControlsHiRes(text);
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+      }
+
+      var store = new BackupStore(game);
+      a.HasBackup = store.Exists;
+      a.HasOriginalBackup = store.HasOriginalExe;
+      a.IsRunning = IsRunning(game);
+      a.State = Classify(a);
+      return a;
+    }
+
+    static GameState Classify(GameAnalysis a)
+    {
+      if (a.Error != null) return GameState.Unreadable;
+      if (a.Scan.Sites.Count == 0) return GameState.Unrecognised;
+      bool failing = !string.IsNullOrEmpty(a.FailureReason);
+      if (a.Scan.Sites.Any(s => s.Patched)) return failing ? GameState.FixedButFailing : GameState.Fixed;
+      if (a.HasBackup) return GameState.Reverted;
+      return failing ? GameState.Blocked : GameState.Optional;
+    }
+
+    static bool MentionsSteamApi(GameFile file)
+    {
+      foreach (string name in new[] { "steam_api.dll", "STEAM_API.DLL", "Steam_api.dll" })
+        if (ByteSearch.IndexOf(file.Data, Encoding.ASCII.GetBytes(name), file.Game.Start, file.GameEnd) >= 0)
+          return true;
+      return false;
+    }
+
+    public static bool IsRunning(GameInstall game)
+    {
+      try
+      {
+        foreach (var process in Process.GetProcessesByName(game.ExeBaseName))
+        {
+          using (process)
+          {
+            try
+            {
+              if (string.Equals(process.MainModule?.FileName, game.ExePath, StringComparison.OrdinalIgnoreCase)) return true;
+            }
+            catch (Exception e) when (e is System.ComponentModel.Win32Exception || e is InvalidOperationException)
+            {
+              return true; // cannot see its path; a program of that name is running, so be careful
+            }
+          }
+        }
+      }
+      catch (InvalidOperationException) { }
+      return false;
+    }
+
+    /// <summary>Applies the chosen fixes to the installed game. Everything it changes is backed up first.</summary>
+    public static void Fix(GameInstall game, FixOptions options, Action<string> log)
+    {
+      if (IsRunning(game)) throw new PatchException("The game is running. Close it, then try again.");
+
+      byte[] original = System.IO.File.ReadAllBytes(game.ExePath);
+      var file = GameFile.Load(original);
+      var scan = CheckFinder.Scan(file);
+      var registry = GameRegistry.Find(game.ExeBaseName);
+      string compatPath = Path.Combine(game.Folder, CompatConfig.FileName);
+      string compatText = System.IO.File.Exists(compatPath) ? System.IO.File.ReadAllText(compatPath, CompatConfig.FileEncoding) : null;
+      string steamApiPath = Path.Combine(game.Folder, "steam_api.dll");
+      string steamApiBefore = BackupStore.Sha256OfFile(steamApiPath);
+
+      BackUp(game, original, scan, registry, compatPath, compatText, log);
+
+      // 1. The game file.
+      var wanted = new List<PatchSite>();
+      if (options.Enable3D)
+      {
+        if (scan.Found(CheckKind.VideoMemory)) wanted.AddRange(scan.For(CheckKind.VideoMemory));
+        else log("The video memory check was not found in this version, so the game file was left as it is.");
+      }
+      if (options.RemoveCardWarning) wanted.AddRange(scan.For(CheckKind.VideoCard));
+
+      bool changesFile = wanted.Any(s => !s.Patched);
+      if (changesFile || scan.Sites.Any(s => s.Patched))
+      {
+        // A changed file must also pass the game's own "has this file been changed" check.
+        wanted.AddRange(scan.For(CheckKind.Signature));
+        if (changesFile && !scan.Found(CheckKind.Signature))
+          log("Note: this version's file-change check was not found. If the game will not start, press Undo.");
+      }
+
+      if (wanted.Any(s => !s.Patched))
+      {
+        byte[] patched = Patcher.Apply(original, wanted);
+        var check = CheckFinder.Scan(GameFile.Load(patched));
+        foreach (var kind in wanted.Select(s => s.Check).Distinct())
+          if (!check.IsPatched(kind))
+            throw new PatchException("The patch did not verify (" + kind + "), so nothing was written.");
+        ReplaceFile(game.ExePath, patched);
+        log("Game file patched (" + string.Join(", ", wanted.Where(s => !s.Patched).Select(s => Describe(s.Check)).Distinct()) + ").");
+      }
+      else if (wanted.Count > 0)
+      {
+        log("Game file is already patched.");
+      }
+
+      // 2. Settings the game keeps in the registry.
+      if (registry.Exists)
+      {
+        if (options.Enable3D)
+        {
+          registry.ClearTest3D();
+          registry.SetInt(GameRegistry.Is3D, 1);
+          log("3D turned on; the game will re-test your graphics card next time it starts.");
+        }
+        if (options.GameCursor && registry.SetInt(GameRegistry.CustomCursors, 1))
+          log("Game-drawn cursor turned on.");
+        if (options.Screen != ScreenChoice.Keep)
+        {
+          registry.SetInt(GameRegistry.ScreenMode, options.Screen == ScreenChoice.FullScreen ? 1 : 0);
+          log(options.Screen == ScreenChoice.FullScreen ? "Set to start full screen." : "Set to start in a window.");
+        }
+      }
+      else
+      {
+        log("This game has no saved settings yet. Start it once, close it, then press Fix again to apply the settings.");
+      }
+
+      // 3. The compatibility script and high-resolution art.
+      bool hiRes = options.HiRes && (registry.GetInt(GameRegistry.HiRes) != null || (compatText != null && CompatConfig.ControlsHiRes(compatText)));
+      if (hiRes && registry.Exists)
+      {
+        registry.SetInt(GameRegistry.HiRes, 1);
+        log("High-resolution graphics turned on.");
+      }
+      if (compatText != null && (options.Enable3D || hiRes))
+      {
+        var changed = new List<string>();
+        string rewritten = CompatConfig.Rewrite(compatText, true, hiRes, changed);
+        if (rewritten != compatText)
+        {
+          ReplaceFile(compatPath, CompatConfig.FileEncoding.GetBytes(rewritten));
+          log("compat.cfg updated (" + string.Join(", ", changed) + ").");
+        }
+      }
+
+      // 4. Steam features must be exactly as they were.
+      if (steamApiBefore != null)
+      {
+        if (BackupStore.Sha256OfFile(steamApiPath) == steamApiBefore)
+          log("Steam file (steam_api.dll) untouched. Keep starting the game from Steam so achievements keep working.");
+        else
+          log("Warning: steam_api.dll changed while fixing. The tool does not write to it; check your game files.");
+      }
+    }
+
+    static void BackUp(GameInstall game, byte[] original, CheckScan scan, GameRegistry registry, string compatPath, string compatText, Action<string> log)
+    {
+      var store = new BackupStore(game);
+      bool pristineExe = !scan.Sites.Any(s => s.Patched);
+      bool pristineCompat = compatText != null && !CompatConfig.IsModified(compatText);
+      string sha = BackupStore.Sha256(original);
+      var info = store.Load();
+      bool isNew = info == null;
+
+      if (isNew)
+      {
+        info = new BackupInfo
+        {
+          ToolVersion = ToolVersion,
+          CreatedUtc = DateTime.UtcNow.ToString("u"),
+          ExePath = game.ExePath,
+          Registry = registry.Snapshot(),
+        };
+      }
+
+      Directory.CreateDirectory(store.Folder);
+      if (pristineExe && (isNew || info.ExeSha256 != sha || !store.HasOriginalExe))
+      {
+        // Also taken again after a Steam update, so Undo returns the newest original.
+        System.IO.File.WriteAllBytes(store.ExeFile, original);
+        info.ExeSha256 = sha;
+      }
+      else if (isNew)
+      {
+        log("This game file was already patched by something else, so its original cannot be saved. Undo will restore settings only; use Steam's \"Verify integrity of game files\" to get the original file back.");
+      }
+      if (pristineCompat)
+      {
+        System.IO.File.WriteAllBytes(store.CompatFile, CompatConfig.FileEncoding.GetBytes(compatText));
+        info.HasCompat = true;
+      }
+      store.Save(info);
+      if (isNew) log("Backup saved.");
+    }
+
+    /// <summary>Puts the game back the way it was before the first fix.</summary>
+    public static void Undo(GameInstall game, Action<string> log)
+    {
+      var store = new BackupStore(game);
+      var info = store.Load();
+      if (info == null) throw new PatchException("There is nothing to undo for this game.");
+      if (IsRunning(game)) throw new PatchException("The game is running. Close it, then try again.");
+
+      if (store.HasOriginalExe)
+      {
+        ReplaceFile(game.ExePath, System.IO.File.ReadAllBytes(store.ExeFile));
+        log("Original game file restored.");
+      }
+      else
+      {
+        log("The original game file was never saved. Use Steam's \"Verify integrity of game files\" to restore it.");
+      }
+
+      string compatPath = Path.Combine(game.Folder, CompatConfig.FileName);
+      if (info.HasCompat && System.IO.File.Exists(store.CompatFile))
+      {
+        ReplaceFile(compatPath, System.IO.File.ReadAllBytes(store.CompatFile));
+        log("Original compat.cfg restored.");
+      }
+
+      GameRegistry.Restore(info.Registry);
+      log("Settings restored.");
+      store.Delete();
+    }
+
+    /// <summary>Starts the game the way that keeps Steam features working.</summary>
+    public static void Play(GameInstall game)
+    {
+      var start = game.IsSteam
+        ? new ProcessStartInfo("steam://rungameid/" + game.SteamAppId) { UseShellExecute = true }
+        : new ProcessStartInfo(game.ExePath) { UseShellExecute = true, WorkingDirectory = game.Folder };
+      using (Process.Start(start)) { }
+    }
+
+    static void ReplaceFile(string path, byte[] content)
+    {
+      string temp = path + ".popcappatches.tmp";
+      try
+      {
+        System.IO.File.WriteAllBytes(temp, content);
+        if (System.IO.File.Exists(path)) System.IO.File.Replace(temp, path, null, true);
+        else System.IO.File.Move(temp, path);
+      }
+      catch (UnauthorizedAccessException e)
+      {
+        TryDelete(temp);
+        throw new PatchException("Windows would not let the tool change " + Path.GetFileName(path) + ". Close the game and Steam's file check, or run the tool as administrator.", e);
+      }
+      catch (IOException e)
+      {
+        TryDelete(temp);
+        throw new PatchException("Could not write " + Path.GetFileName(path) + ": " + e.Message, e);
+      }
+    }
+
+    static void TryDelete(string path)
+    {
+      try { if (System.IO.File.Exists(path)) System.IO.File.Delete(path); }
+      catch (IOException) { }
+      catch (UnauthorizedAccessException) { }
+    }
+
+    public static string Describe(CheckKind kind)
+    {
+      switch (kind)
+      {
+        case CheckKind.Signature: return "file-change check";
+        case CheckKind.VideoMemory: return "video memory check";
+        default: return "video card warning";
+      }
+    }
+  }
+}

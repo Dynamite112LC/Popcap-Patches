@@ -1,71 +1,89 @@
 # Popcap Patches
 
-A tool for fixing 3D acceleration of Popcap games in Windows 10, based on [cheez3d/popcap-patches](https://github.com/cheez3d/popcap-patches/).
+Fixes 3D graphics, high resolution and cursor problems in old PopCap games on Windows 10 and 11, in one click.
 
-This tool only help you make patched game file. For the full process, please refer to the [original repo](https://github.com/cheez3d/popcap-patches/tree/master/popcap-games/bejeweled-3).
+Based on [the1812/Popcap-Patches](https://github.com/the1812/Popcap-Patches) and [cheez3d/popcap-patches](https://github.com/cheez3d/popcap-patches/).
 
-## Games Support
-`*` stands for not perfectly supported, see [Known issues](#known-issues) below for more info.
+## Why games need fixing
 
-- Bejeweled 2 Deluxe
-- Bejeweled 3
-- Bejeweled Blitz
-- Bejeweled Twist
-- Zuma Deluxe *
-- Zuma's Revenge *
-- Peggle Deluxe *
-- Peggle Nights *
+PopCap games from 2004–2010 test your graphics card when they start. Those tests were written before modern graphics cards existed and often get the answer wrong. The most common one reports **"Not enough video memory"** on cards with gigabytes of it. The game then turns 3D off, which makes it slower, blurrier and prone to a flickering or vanishing mouse pointer.
 
-## Known issues
-- Peggle Deluxe needs extra configuring, see [issue #1](https://github.com/the1812/Popcap-Patches/issues/1) for details.
-- For Peggle series and Zuma Deluxe, run patch only if you don't need full screen. These games cannot be both full screen and 3D accelerated.
-- In Zuma's Revenge, if your screen aspect ratio is different than the game, game area may get  clipped when running in full screen mode. (expected "contain" filling mode but actually get "cover")
-- May not work with Origin version, or languages other than English.
+This tool switches those outdated tests off and sets the game's options for you.
 
-## Download
-Please visit [Releases](https://github.com/the1812/Popcap-Patches/releases) page.
+## How to use it
 
-## Usage
+1. Download `PopcapPatches.exe` from the [Releases](../../releases) page and open it. There is nothing to install.
+2. Your PopCap games from Steam are listed on the left. Each shows its state:
+   - 🔴 **Needs fixing**: the game has blocked 3D.
+   - ⚪ **Working, fix optional**: no problem reported, but you can still apply the fix and settings.
+   - 🟢 **Fixed**.
+   - 🟠 **Fix again**: Steam has put the original file back, usually after an update or "Verify integrity of game files".
+3. Pick a game, choose what to fix, and press **Fix this game**.
+4. Start the game from Steam as usual, or press **Play**.
 
-### Make patch file
-- Open `PopcapPatches.exe`
-- Backup original game `exe` file
-- Click `Open file` to select the game file
-- Click `Patch` to get a patched file
-- Replace original game file with patched file
+Changed your mind? Press **Undo**. The game file, `compat.cfg` and settings go back exactly as they were. Your volume, saves and other preferences are never touched.
 
-### Clean up registry
-- Open Windows Registry Editor, navigate to `HKEY_CURRENT_USER\Software\PopCap\<Game Name>`
-- Remove `Test3D` key
+Game not listed (disc, PopCap or other download)? Press **Add a game file…** or drag the game's `.exe` onto the window.
 
-### Modify config
-- Backup `compat.cfg` in game folder (if there is, or you can skip this step)
-- Open it with any text editor
-- Find all functions about 3D and resolution, like `Is3DSupported`, `Is3DRecommended`, `IsHighResSupported` or `IsUltraResSupported`
-- Let them just `return true`
+### What the options do
 
-Example:
+| Option | What it changes |
+| --- | --- |
+| Turn on smooth 3D graphics | Removes the video memory test, turns 3D on, and makes the game re-test your card |
+| Remove the "unsupported video card" warning | Removes the warning that discourages 3D on cards the game does not know |
+| Let the game draw its own cursor | Turns on the game's built-in cursor. Helps when the pointer flickers or disappears in full screen |
+| Use high-resolution graphics | Turns on the sharper art in games that have it (for example Zuma's Revenge) and relaxes the rule that only allows it on NVIDIA and ATI cards |
+| Screen | Sets whether the game starts in a window or full screen |
+
+## Steam achievements
+
+Fixed games keep their Steam achievements:
+
+- The fix only changes the graphics tests inside the game. It never writes to `steam_api.dll` and checks afterwards that the file is unchanged.
+- Achievements only register when Steam starts the game. Use Steam or the tool's **Play** button, not the `.exe` directly.
+
+## Games
+
+The tool finds the tests by looking for the game's own error messages, so it is not limited to a fixed list of versions. These Steam versions have been checked:
+
+| Game | Result |
+| --- | --- |
+| Zuma Deluxe | All tests found |
+| Zuma's Revenge | All tests found, `compat.cfg` updated for 3D and high resolution |
+| Plants vs. Zombies: Game of the Year | All tests found (the previous version of this tool could not patch it) |
+
+Games reported to work with the previous version (Bejeweled 2, 3, Blitz and Twist; Peggle Deluxe and Nights) use the same engine and the earlier patterns are kept as a fallback.
+
+If your game says **Version not recognised**, press **Copy report** and paste it into a new issue. The report has the bytes around each test and your graphics card, which is enough to add support. It contains no game files and no player names.
+
+## Known limits
+
+- **Full screen in Zuma Deluxe and the Peggle games:** the old full-screen mode these games use does not combine with 3D on modern Windows. Play in a window, or use a DirectDraw wrapper such as [dgVoodoo2](https://github.com/dege-diosg/dgVoodoo2) or [DxWrapper](https://github.com/elishacloud/dxwrapper) for borderless full screen. Store versions run the game from `C:\ProgramData\PopCap Games\<Game>\popcapgame1.exe`, so a wrapper DLL placed only in the Steam folder is not loaded.
+- **Aspect ratio:** in full screen these 4:3 games may be stretched or cropped on wide screens. A wrapper set to keep the aspect ratio fixes this.
+- **Laptops with two graphics chips:** the game remembers its 3D test per graphics chip. If it starts on the other chip it tests again.
+- **Peggle on Steam:** if a patched Peggle reports *Unable to load Steam.dll*, see [this Steam guide](https://steamcommunity.com/sharedfiles/filedetails/?id=2328380020).
+
+## Where things are kept
+
+- Backups: `%LOCALAPPDATA%\PopcapPatches\Backups`, one folder per game.
+- Game settings: `HKEY_CURRENT_USER\Software\` under `SteamPopCap`, `Steam` or `PopCap` depending on the game. The tool finds the right one.
+
+## Command line
+
 ```
-function(bool) Is3DSupported
-{
-	if ((compat_D3DVendorID == VENDOR_SIS) || (compat_D3DVendorID == VENDOR_MATROX))
-	{
-		log("Returning Is3DSupported false due to SIS or Matrox hardware");
-		return false;
-	}
+PopcapPatches.exe --report report.txt [extra-game.exe ...]
+PopcapPatches.exe --patch-copy game.exe patched.exe
+```
 
-	// Nowadays any other hardware within our minspec range should be okay for 3D
-	return true;
-}
-```
-will become:
-```
-function(bool) Is3DSupported
-{
-	return true;
-}
-```
-- Finally save the config file and run game
+`--report` writes the same report as the button. `--patch-copy` writes a patched copy and leaves the original alone.
 
-## Other info
-Built with Visual Studio 2019, .NET Framework 4.7.2
+## Building
+
+Requires the .NET SDK (8 or later) on Windows. The app targets .NET Framework 4.8, which is part of Windows 10 and 11, so the result is a single small `.exe`.
+
+```
+dotnet build -c Release
+dotnet test
+```
+
+Tests that use real game files run when Zuma Deluxe, Zuma's Revenge or Plants vs. Zombies are installed from Steam in the default folder, and pass trivially otherwise. They only read the installed games; patching is tested on copies. If `dotnet test` reports *No test is available*, the folder path is too long for .NET Framework: clone the repository to a shorter path such as `C:\src`.
