@@ -32,7 +32,7 @@ Game not listed (disc, PopCap or other download)? Press **Add a game file…** o
 | Turn on smooth 3D graphics | Removes the video memory test, turns 3D on, and makes the game re-test your card |
 | Remove the "unsupported video card" warning | Removes the warning that discourages 3D on cards the game does not know |
 | Let the game draw its own cursor | Turns on the game's built-in cursor. Helps when the pointer flickers or disappears in full screen |
-| Use high-resolution graphics | Turns on the sharper art in games that have it (for example Zuma's Revenge) and relaxes the rule that only allows it on NVIDIA and ATI cards |
+| Use high-resolution graphics | Turns on the sharper art in games that have it (for example Zuma's Revenge) and relaxes the rule that only allows it on NVIDIA and ATI cards. See [High resolution in Zuma's Revenge](#high-resolution-in-zumas-revenge) |
 | Screen | Sets whether the game starts in a window or full screen |
 
 ## Steam achievements
@@ -55,6 +55,17 @@ The tool finds the tests by looking for the game's own error messages, so it is 
 Games reported to work with the previous version (Bejeweled 2, 3, Blitz and Twist; Peggle Deluxe and Nights) use the same engine and the earlier patterns are kept as a fallback.
 
 If your game says **Version not recognised**, press **Copy report** and paste it into a new issue. The report has the bytes around each test and your graphics card, which is enough to add support. It contains no game files and no player names.
+
+## High resolution in Zuma's Revenge
+
+The Steam version of Zuma's Revenge cannot turn on high resolution from its own Options screen, even on a fast PC:
+
+- When the game starts, it decides on high resolution using `HKEY_CURRENT_USER\Software\PopCap\ZumasRevenge\HiRes`. It does this before it switches to its Steam settings key, and it saves its decision back there.
+- The Options screen saves your choice to `HKEY_CURRENT_USER\Software\SteamPopCap\ZumasRevenge\HiRes`, which the start-up code never reads.
+
+So ticking high resolution in Options restarts the game, which comes back in low resolution every time. This is why editing `compat.cfg` alone never fixed it ([upstream issue #5](https://github.com/the1812/Popcap-Patches/issues/5)). The tool sets `HiRes` in the key the start-up code reads, relaxes `compat.cfg`, and clears any half-finished "keep these settings?" change the game left behind.
+
+After fixing, the first start re-tests your graphics card, so judge 3D and the cursor after one full start.
 
 ## Known limits
 

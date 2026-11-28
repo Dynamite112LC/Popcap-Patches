@@ -38,9 +38,48 @@ namespace PopcapPatches.Core
     public const string CustomCursors = "CustomCursors";
     public const string HiRes = "HiRes";
     public const string Test3DKey = "Test3D";
+    public const string NeedsConfirmation = "NeedsConfirmation";
 
     /// <summary>The only values the tool ever changes. Everything else is the player's.</summary>
-    public static readonly string[] ManagedValues = { Is3D, ScreenMode, CustomCursors, HiRes };
+    public static readonly string[] ManagedValues = { Is3D, ScreenMode, CustomCursors, HiRes, NeedsConfirmation };
+
+    /// <summary>
+    /// The key a game's start-up code uses before it switches to its store
+    /// key. Steam builds of Zuma's Revenge decide high resolution here, while
+    /// their Options screen saves the choice under SteamPopCap, so the option
+    /// never takes effect unless this key is set too.
+    /// </summary>
+    public static string RetailKey(string exeBaseName) => @"Software\PopCap\" + exeBaseName;
+
+    public static bool KeyExists(string path)
+    {
+      using (var key = Registry.CurrentUser.OpenSubKey(path)) return key != null;
+    }
+
+    /// <summary>Writes a number to an exact key, creating the key when needed.</summary>
+    public static void WriteIntAt(string path, string name, int value)
+    {
+      using (var key = Registry.CurrentUser.CreateSubKey(path))
+        key.SetValue(name, value, RegistryValueKind.DWord);
+    }
+
+    public static int? ReadIntAt(string path, string name)
+    {
+      using (var key = Registry.CurrentUser.OpenSubKey(path))
+        return key?.GetValue(name) is int value ? value : (int?)null;
+    }
+
+    /// <summary>Removes a key the tool created, leaving it alone if something else has written to it since.</summary>
+    public static void DeleteCreatedKey(string path)
+    {
+      using (var key = Registry.CurrentUser.OpenSubKey(path, true))
+      {
+        if (key == null) return;
+        key.DeleteValue(HiRes, false);
+        if (key.ValueCount > 0 || key.SubKeyCount > 0) return;
+      }
+      Registry.CurrentUser.DeleteSubKey(path, false);
+    }
 
     /// <summary>Values left out of reports because they hold a player's name.</summary>
     public static readonly string[] PrivateValues = { "CurUser", "LastUser" };

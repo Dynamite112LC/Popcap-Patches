@@ -83,7 +83,8 @@ namespace PopcapPatches.Core
       a.Is3D = a.Registry.GetInt(GameRegistry.Is3D);
       a.ScreenMode = a.Registry.GetInt(GameRegistry.ScreenMode);
       a.CustomCursors = a.Registry.GetInt(GameRegistry.CustomCursors);
-      a.HiRes = a.Registry.GetInt(GameRegistry.HiRes);
+      // The retail key is the one the start-up code obeys, so it wins when present.
+      a.HiRes = GameRegistry.ReadIntAt(GameRegistry.RetailKey(game.ExeBaseName), GameRegistry.HiRes) ?? a.Registry.GetInt(GameRegistry.HiRes);
 
       string compat = Path.Combine(game.Folder, CompatConfig.FileName);
       if (System.IO.File.Exists(compat))
@@ -204,8 +205,11 @@ namespace PopcapPatches.Core
         {
           registry.ClearTest3D();
           registry.SetInt(GameRegistry.Is3D, 1);
-          log("3D turned on; the game will re-test your graphics card next time it starts.");
+          log("3D turned on. The first start afterwards re-tests your graphics card, so give it one full start before judging.");
         }
+        // A display change left unconfirmed makes the game undo it on the next start.
+        if (registry.GetInt(GameRegistry.NeedsConfirmation) == 1)
+          registry.SetInt(GameRegistry.NeedsConfirmation, 0);
         if (options.GameCursor && registry.SetInt(GameRegistry.CustomCursors, 1))
           log("Game-drawn cursor turned on.");
         if (options.Screen != ScreenChoice.Keep)
@@ -221,9 +225,22 @@ namespace PopcapPatches.Core
 
       // 3. The compatibility script and high-resolution art.
       bool hiRes = options.HiRes && (registry.GetInt(GameRegistry.HiRes) != null || (compatText != null && CompatConfig.ControlsHiRes(compatText)));
-      if (hiRes && registry.Exists)
+      if (hiRes)
       {
-        registry.SetInt(GameRegistry.HiRes, 1);
+        if (registry.Exists) registry.SetInt(GameRegistry.HiRes, 1);
+        // The start-up code reads high resolution from the retail key, whatever the store build.
+        string retail = GameRegistry.RetailKey(game.ExeBaseName);
+        if (!GameRegistry.KeyExists(retail))
+        {
+          var store = new BackupStore(game);
+          var info = store.Load();
+          if (info != null && !info.CreatedKeys.Contains(retail))
+          {
+            info.CreatedKeys.Add(retail);
+            store.Save(info);
+          }
+        }
+        GameRegistry.WriteIntAt(retail, GameRegistry.HiRes, 1);
         log("High-resolution graphics turned on.");
       }
       if (compatText != null && (options.Enable3D || hiRes))
@@ -313,6 +330,8 @@ namespace PopcapPatches.Core
       }
 
       GameRegistry.Restore(info.Registry);
+      foreach (string created in info.CreatedKeys ?? new List<string>())
+        GameRegistry.DeleteCreatedKey(created);
       log("Settings restored.");
       store.Delete();
     }

@@ -24,11 +24,7 @@ namespace PopcapPatches.Tests
       new object[] { @"Plants Vs Zombies\PlantsVsZombies.exe" },
     };
 
-    static byte[] ReadIfInstalled(string relative)
-    {
-      string path = Path.Combine(Common, relative);
-      return File.Exists(path) ? File.ReadAllBytes(path) : null;
-    }
+    static byte[] ReadIfInstalled(string relative) => Originals.Get(Path.Combine(Common, relative));
 
     [Theory]
     [MemberData(nameof(Games))]
@@ -99,6 +95,46 @@ namespace PopcapPatches.Tests
   }
 
   /// <summary>
+  /// The unpatched bytes of an installed game: the installed file when it is
+  /// untouched, otherwise the original this tool backed up, otherwise null.
+  /// </summary>
+  static class Originals
+  {
+    public static byte[] Get(string path)
+    {
+      if (!File.Exists(path)) return null;
+      byte[] data = File.ReadAllBytes(path);
+      if (!CheckFinder.Scan(GameFile.Load(data)).Sites.Any(s => s.Patched)) return data;
+
+      string backups = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PopcapPatches", "Backups");
+      if (!Directory.Exists(backups)) return null;
+      foreach (string folder in Directory.GetDirectories(backups, Path.GetFileNameWithoutExtension(path) + "-*"))
+      {
+        string original = Path.Combine(folder, "original.exe");
+        if (File.Exists(original)) return File.ReadAllBytes(original);
+      }
+      return null;
+    }
+
+    /// <summary>The game's original compat.cfg text, from the game folder or this tool's backup.</summary>
+    public static string GetCompat(string exePath)
+    {
+      string path = Path.Combine(Path.GetDirectoryName(exePath), CompatConfig.FileName);
+      if (!File.Exists(path)) return null;
+      string text = File.ReadAllText(path, CompatConfig.FileEncoding);
+      if (!CompatConfig.IsModified(text)) return text;
+      string backups = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PopcapPatches", "Backups");
+      if (!Directory.Exists(backups)) return null;
+      foreach (string folder in Directory.GetDirectories(backups, Path.GetFileNameWithoutExtension(exePath) + "-*"))
+      {
+        string original = Path.Combine(folder, CompatConfig.FileName);
+        if (File.Exists(original)) return File.ReadAllText(original, CompatConfig.FileEncoding);
+      }
+      return null;
+    }
+  }
+
+  /// <summary>
   /// Fix followed by Undo on a copy of Zuma's Revenge, with its settings in a
   /// throwaway registry key and backups in a temporary folder. The real game
   /// and its settings are never touched.
@@ -107,6 +143,7 @@ namespace PopcapPatches.Tests
   {
     const string FakeName = "PopcapPatchesSelfTest";
     const string FakeKey = @"Software\SteamPopCap\" + FakeName;
+    const string FakeRetailKey = @"Software\PopCap\" + FakeName;
     readonly string temp = Path.Combine(Path.GetTempPath(), "PopcapPatchesTest-" + Guid.NewGuid().ToString("N").Substring(0, 8));
     readonly string originalRoot = BackupStore.Root;
 
@@ -114,6 +151,7 @@ namespace PopcapPatches.Tests
     {
       BackupStore.Root = originalRoot;
       Registry.CurrentUser.DeleteSubKeyTree(FakeKey, false);
+      Registry.CurrentUser.DeleteSubKeyTree(FakeRetailKey, false);
       if (Directory.Exists(temp)) Directory.Delete(temp, true);
     }
 
@@ -121,14 +159,16 @@ namespace PopcapPatches.Tests
     public void Fix_then_undo_restores_everything_and_keeps_player_settings()
     {
       string source = @"C:\Program Files (x86)\Steam\steamapps\common\Zuma's Revenge";
-      if (!File.Exists(Path.Combine(source, "ZumasRevenge.exe"))) return;
+      byte[] originalExe = Originals.Get(Path.Combine(source, "ZumasRevenge.exe"));
+      string originalCompat = Originals.GetCompat(Path.Combine(source, "ZumasRevenge.exe"));
+      if (originalExe == null || originalCompat == null) return;
 
       string gameFolder = Path.Combine(temp, "game");
       Directory.CreateDirectory(gameFolder);
       BackupStore.Root = Path.Combine(temp, "backups");
       string exe = Path.Combine(gameFolder, FakeName + ".exe");
-      File.Copy(Path.Combine(source, "ZumasRevenge.exe"), exe);
-      File.Copy(Path.Combine(source, "compat.cfg"), Path.Combine(gameFolder, "compat.cfg"));
+      File.WriteAllBytes(exe, originalExe);
+      File.WriteAllText(Path.Combine(gameFolder, "compat.cfg"), originalCompat, CompatConfig.FileEncoding);
       File.WriteAllBytes(Path.Combine(gameFolder, "steam_api.dll"), new byte[] { 1, 2, 3 });
       byte[] exeBefore = File.ReadAllBytes(exe);
       string compatBefore = File.ReadAllText(Path.Combine(gameFolder, "compat.cfg"));
@@ -140,6 +180,7 @@ namespace PopcapPatches.Tests
         key.SetValue("CustomCursors", 0, RegistryValueKind.DWord);
         key.SetValue("MusicVolume", 85, RegistryValueKind.DWord);
         key.SetValue("LastUser", "Player", RegistryValueKind.String);
+        key.SetValue("NeedsConfirmation", 1, RegistryValueKind.DWord);
         using (var test = key.CreateSubKey("Test3D"))
           test.SetValue("FailureReason", "Not enough video memory.", RegistryValueKind.String);
       }
@@ -160,7 +201,11 @@ namespace PopcapPatches.Tests
         Assert.Equal(1, key.GetValue("CustomCursors"));
         Assert.Equal(0, key.GetValue("ScreenMode"));
         Assert.Equal(1, key.GetValue("HiRes")); // compat.cfg controls hi-res in this game
+        Assert.Equal(0, key.GetValue("NeedsConfirmation"));
         Assert.DoesNotContain("Test3D", key.GetSubKeyNames());
+        // The start-up code reads hi-res from the retail key, so it must be set there too.
+        using (var retail = Registry.CurrentUser.OpenSubKey(FakeRetailKey))
+          Assert.Equal(1, retail.GetValue("HiRes"));
         // The player changes their volume while the game is fixed.
         Registry.CurrentUser.OpenSubKey(FakeKey, true).SetValue("MusicVolume", 40, RegistryValueKind.DWord);
       }
@@ -181,11 +226,13 @@ namespace PopcapPatches.Tests
         Assert.Equal(0, key.GetValue("CustomCursors"));
         Assert.Equal(1, key.GetValue("ScreenMode"));
         Assert.Null(key.GetValue("HiRes"));
+        Assert.Equal(1, key.GetValue("NeedsConfirmation"));
         Assert.Equal(40, key.GetValue("MusicVolume")); // the player's later change survives Undo
         Assert.Equal("Player", key.GetValue("LastUser"));
         using (var test = key.OpenSubKey("Test3D"))
           Assert.Equal("Not enough video memory.", test.GetValue("FailureReason"));
       }
+      Assert.Null(Registry.CurrentUser.OpenSubKey(FakeRetailKey)); // the key the fix created is gone
       Assert.False(new BackupStore(game).Exists);
       Assert.Equal(GameState.Blocked, GameFixer.Analyze(game).State);
     }
@@ -194,23 +241,24 @@ namespace PopcapPatches.Tests
     public void Steam_restoring_the_original_file_is_detected_and_refixable()
     {
       string source = @"C:\Program Files (x86)\Steam\steamapps\common\Zuma's Revenge\ZumasRevenge.exe";
-      if (!File.Exists(source)) return;
+      byte[] original = Originals.Get(source);
+      if (original == null) return;
 
       Directory.CreateDirectory(temp);
       BackupStore.Root = Path.Combine(temp, "backups");
       string exe = Path.Combine(temp, FakeName + ".exe");
-      File.Copy(source, exe);
+      File.WriteAllBytes(exe, original);
       Registry.CurrentUser.CreateSubKey(FakeKey).Dispose();
       var game = new GameInstall { Name = "Self test", ExePath = exe };
 
       GameFixer.Fix(game, new FixOptions(), _ => { });
-      File.Copy(source, exe, true); // what "Verify integrity of game files" does
+      File.WriteAllBytes(exe, original); // what "Verify integrity of game files" does
       Assert.Equal(GameState.Reverted, GameFixer.Analyze(game).State);
 
       GameFixer.Fix(game, new FixOptions(), _ => { });
       Assert.Equal(GameState.Fixed, GameFixer.Analyze(game).State);
       GameFixer.Undo(game, _ => { });
-      Assert.Equal(File.ReadAllBytes(source), File.ReadAllBytes(exe));
+      Assert.Equal(original, File.ReadAllBytes(exe));
     }
   }
 }

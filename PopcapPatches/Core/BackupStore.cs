@@ -18,6 +18,8 @@ namespace PopcapPatches.Core
     [DataMember] public string ExeSha256;
     [DataMember] public bool HasCompat;
     [DataMember] public List<RegKeyDto> Registry = new List<RegKeyDto>();
+    /// <summary>Registry keys that did not exist before the fix, so Undo removes them.</summary>
+    [DataMember] public List<string> CreatedKeys = new List<string>();
   }
 
   /// <summary>
