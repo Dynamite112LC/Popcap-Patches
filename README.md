@@ -1,71 +1,123 @@
 # Popcap Patches
 
-A tool for fixing 3D acceleration of Popcap games in Windows 10, based on [cheez3d/popcap-patches](https://github.com/cheez3d/popcap-patches/).
+Fixes 3D graphics, high resolution and cursor problems in old PopCap games on Windows 10 and 11, in one click.
 
-This tool only help you make patched game file. For the full process, please refer to the [original repo](https://github.com/cheez3d/popcap-patches/tree/master/popcap-games/bejeweled-3).
+Based on [the1812/Popcap-Patches](https://github.com/the1812/Popcap-Patches) and [cheez3d/popcap-patches](https://github.com/cheez3d/popcap-patches/).
 
-## Games Support
-`*` stands for not perfectly supported, see [Known issues](#known-issues) below for more info.
+## Why games need fixing
 
-- Bejeweled 2 Deluxe
-- Bejeweled 3
-- Bejeweled Blitz
-- Bejeweled Twist
-- Zuma Deluxe *
-- Zuma's Revenge *
-- Peggle Deluxe *
-- Peggle Nights *
+PopCap games from 2004–2010 test your graphics card when they start. Those tests were written before modern graphics cards existed and often get the answer wrong. The most common one reports **"Not enough video memory"** on cards with gigabytes of it. The game then turns 3D off, which makes it slower, blurrier and prone to a flickering or vanishing mouse pointer.
 
-## Known issues
-- Peggle Deluxe needs extra configuring, see [issue #1](https://github.com/the1812/Popcap-Patches/issues/1) for details.
-- For Peggle series and Zuma Deluxe, run patch only if you don't need full screen. These games cannot be both full screen and 3D accelerated.
-- In Zuma's Revenge, if your screen aspect ratio is different than the game, game area may get  clipped when running in full screen mode. (expected "contain" filling mode but actually get "cover")
-- May not work with Origin version, or languages other than English.
+This tool switches those outdated tests off and sets the game's options for you.
 
-## Download
-Please visit [Releases](https://github.com/the1812/Popcap-Patches/releases) page.
+## How to use it
 
-## Usage
+1. Download `PopcapPatches.exe` from the [Releases](../../releases) page and open it. There is nothing to install.
+2. Your PopCap games from Steam are listed on the left. Each shows its state:
+   - 🔴 **Needs fixing**: the game has blocked 3D.
+   - ⚪ **Working, fix optional**: no problem reported, but you can still apply the fix and settings.
+   - 🟢 **Fixed**.
+   - 🟠 **Fix again**: Steam has put the original file back, usually after an update or "Verify integrity of game files".
+3. Pick a game, choose what to fix, and press **Fix this game**.
+4. Start the game from Steam as usual, or press **Play**.
 
-### Make patch file
-- Open `PopcapPatches.exe`
-- Backup original game `exe` file
-- Click `Open file` to select the game file
-- Click `Patch` to get a patched file
-- Replace original game file with patched file
+Changed your mind? Press **Undo**. The game file, `compat.cfg` and settings go back exactly as they were. Your volume, saves and other preferences are never touched.
 
-### Clean up registry
-- Open Windows Registry Editor, navigate to `HKEY_CURRENT_USER\Software\PopCap\<Game Name>`
-- Remove `Test3D` key
+Game not listed (disc, PopCap or other download)? Press **Add a game file…** or drag the game's `.exe` onto the window.
 
-### Modify config
-- Backup `compat.cfg` in game folder (if there is, or you can skip this step)
-- Open it with any text editor
-- Find all functions about 3D and resolution, like `Is3DSupported`, `Is3DRecommended`, `IsHighResSupported` or `IsUltraResSupported`
-- Let them just `return true`
+### What the options do
 
-Example:
+| Option | What it changes |
+| --- | --- |
+| Turn on smooth 3D graphics | Removes the video memory test, turns 3D on, and makes the game re-test your card |
+| Remove the "unsupported video card" warning | Removes the warning that discourages 3D on cards the game does not know |
+| Use 32-bit colour in full screen | Older games (for example Zuma Deluxe) ask for 16-bit colour in full screen, which Windows can only emulate. This makes them ask for 32-bit instead. See [Zuma Deluxe in full screen](#zuma-deluxe-in-full-screen) |
+| Stretch the picture to fill a widescreen display | Older games only, off by default. Removes the black bars in full screen by stretching the 4:3 picture across the screen; the mouse still aims correctly |
+| Draw the game's own cursor with each frame | Older games only. Makes the game's own cursor smooth everywhere, including loading screens and pop-ups, and removes a cause of freezes. See [Zuma Deluxe in full screen](#zuma-deluxe-in-full-screen) |
+| Cursor | **Recommended** picks per game: the game's own cursor when the tool can make it smooth (older games) or when it is reliable anyway (Direct3D 9 games such as Zuma's Revenge), otherwise the Windows cursor |
+| Use high-resolution graphics | Turns on the sharper art in games that have it (for example Zuma's Revenge) and relaxes the rule that only allows it on NVIDIA and ATI cards. See [High resolution in Zuma's Revenge](#high-resolution-in-zumas-revenge) |
+| Screen | Sets whether the game starts in a window or full screen |
+
+## Steam achievements
+
+Fixed games keep their Steam achievements:
+
+- The fix only changes the graphics tests inside the game. It never writes to `steam_api.dll` and checks afterwards that the file is unchanged.
+- Achievements only register when Steam starts the game. Use Steam or the tool's **Play** button, not the `.exe` directly.
+
+## Games
+
+The tool finds the tests by looking for the game's own error messages, so it is not limited to a fixed list of versions. These Steam versions have been checked:
+
+| Game | Result |
+| --- | --- |
+| Zuma Deluxe | All tests found; full screen switched to 32-bit colour with the Windows cursor |
+| Zuma's Revenge | All tests found, `compat.cfg` updated for 3D and high resolution |
+| Plants vs. Zombies: Game of the Year | All tests found (the previous version of this tool could not patch it) |
+
+Games reported to work with the previous version (Bejeweled 2, 3, Blitz and Twist; Peggle Deluxe and Nights) use the same engine and the earlier patterns are kept as a fallback.
+
+If your game says **Version not recognised**, press **Copy report** and paste it into a new issue. The report has the bytes around each test and your graphics card, which is enough to add support. It contains no game files and no player names.
+
+## Zuma Deluxe in full screen
+
+Zuma Deluxe and other games built on the older PopCap framework had two full-screen problems on Windows 10 and 11, and the tool now fixes both without any wrapper DLL:
+
+- **16-bit colour.** The framework hard-codes full screen as 640x480 in 16-bit colour. No modern display offers 16-bit, so Windows wraps the game in its colour-conversion layer (`DWM8And16BitMitigation`, which Windows adds by itself). The tool changes the one byte that requests 16-bit to 32. It finds that byte by the framework's code pattern, not a fixed address, and leaves Direct3D 9 games alone.
+- **The game's own cursor.** Three things combine:
+  - The framework turns full-screen page flipping off whenever Windows reports a Tablet PC (`GetSystemMetrics(SM_TABLETPC)`), so 2003-era pen users could see their cursor. Every touchscreen laptop reports a Tablet PC today. Without page flipping, frames go straight to the screen and never contain the cursor.
+  - The cursor then exists only because a separate thread paints it straight onto the screen surface, while holding the display lock, whenever the game is idle. Under Windows' full-screen emulation this flickers, and with overlays or wrappers it can deadlock the game.
+  - The game only draws a new frame when something changes, so on static screens nothing else would move the cursor.
+
+  The tool keeps page flipping on for Tablet PCs and changes the cursor thread. Instead of painting, it sets the framework's own "cursor needs redrawing" flag, so the game draws a normal frame with the cursor in it. All three changes are found by code shape, and the flag's offset is read from the game's code.
+
+**Black bars and stretching.** On a widescreen display the framework does not switch the display to 640x480. It stays at the desktop resolution and draws its 4:3 picture centred, with black bars at the sides. Windows and graphics-driver scaling settings therefore have no effect. The optional **Stretch the picture to fill a widescreen display** setting changes that one calculation (width = desktop width, left edge = 0), so the picture fills the screen. The mouse follows automatically, because the framework maps it through the same rectangle. It is off by default because everything looks wider. Unticking it later restores the original code from the backup.
+
+Tested on Steam Zuma Deluxe (Intel Iris Xe, 1920x1080, touchscreen): full screen in 32-bit colour with 3D on, the game's own cursor smooth everywhere, stretched to fill the screen with correct aiming, and no freezes.
+
+Wrappers were tried and are not used. dgVoodoo2 fixed the shape, but the cursor still flickered and the game froze within a minute; the freezes involved the Steam overlay's cursor hooks. If you add a DirectDraw wrapper yourself, turn off the Steam overlay for that game. For a borderless window, [DDrawCompat](https://github.com/narzoul/DDrawCompat) has a report of Zuma Deluxe working perfectly on Windows 11.
+
+## High resolution in Zuma's Revenge
+
+The Steam version of Zuma's Revenge cannot turn on high resolution from its own Options screen, even on a fast PC:
+
+- When the game starts, it decides on high resolution using `HKEY_CURRENT_USER\Software\PopCap\ZumasRevenge\HiRes`. It does this before it switches to its Steam settings key, and it saves its decision back there.
+- The Options screen saves your choice to `HKEY_CURRENT_USER\Software\SteamPopCap\ZumasRevenge\HiRes`, which the start-up code never reads.
+
+So ticking high resolution in Options restarts the game, which comes back in low resolution every time. This is why editing `compat.cfg` alone never fixed it ([upstream issue #5](https://github.com/the1812/Popcap-Patches/issues/5)). The tool sets `HiRes` in the key the start-up code reads, relaxes `compat.cfg`, and clears any half-finished "keep these settings?" change the game left behind.
+
+After fixing, the first start re-tests your graphics card, so judge 3D and the cursor after one full start.
+
+## Known limits
+
+- **Full screen in older games:** fixed for Zuma Deluxe (see above). Other old games such as the Peggle series are untested; if full screen misbehaves, play in a window. Store versions run the game from `C:\ProgramData\PopCap Games\<Game>\popcapgame1.exe`, so a wrapper DLL placed only in the Steam folder is not loaded.
+- **Aspect ratio:** Zuma Deluxe can keep its 4:3 shape with black bars or, with the stretch option, fill a widescreen display. Other games are untested.
+- **Laptops with two graphics chips:** the game remembers its 3D test per graphics chip. If it starts on the other chip it tests again.
+- **Peggle on Steam:** if a patched Peggle reports *Unable to load Steam.dll*, see [this Steam guide](https://steamcommunity.com/sharedfiles/filedetails/?id=2328380020).
+
+## Where things are kept
+
+- Backups: `%LOCALAPPDATA%\PopcapPatches\Backups`, one folder per game.
+- Game settings: `HKEY_CURRENT_USER\Software\` under `SteamPopCap`, `Steam` or `PopCap` depending on the game. The tool finds the right one.
+
+## Command line
+
 ```
-function(bool) Is3DSupported
-{
-	if ((compat_D3DVendorID == VENDOR_SIS) || (compat_D3DVendorID == VENDOR_MATROX))
-	{
-		log("Returning Is3DSupported false due to SIS or Matrox hardware");
-		return false;
-	}
+PopcapPatches.exe --report report.txt [extra-game.exe ...]
+PopcapPatches.exe --patch-copy game.exe patched.exe
+PopcapPatches.exe --fix game.exe [--stretch]
+PopcapPatches.exe --undo game.exe
+```
 
-	// Nowadays any other hardware within our minspec range should be okay for 3D
-	return true;
-}
-```
-will become:
-```
-function(bool) Is3DSupported
-{
-	return true;
-}
-```
-- Finally save the config file and run game
+`--report` writes the same report as the button. `--patch-copy` writes a patched copy and leaves the original alone. `--fix` and `--undo` do the same as the buttons, with the default choices. Their log goes to `%TEMP%\PopcapPatches-last.txt`.
 
-## Other info
-Built with Visual Studio 2019, .NET Framework 4.7.2
+## Building
+
+Requires the .NET SDK (8 or later) on Windows. The app targets .NET Framework 4.8, which is part of Windows 10 and 11, so the result is a single small `.exe`.
+
+```
+dotnet build -c Release
+dotnet test
+```
+
+Tests that use real game files run when Zuma Deluxe, Zuma's Revenge or Plants vs. Zombies are installed from Steam in the default folder, and pass trivially otherwise. They only read the installed games; patching is tested on copies. If `dotnet test` reports *No test is available*, the folder path is too long for .NET Framework: clone the repository to a shorter path such as `C:\src`.
