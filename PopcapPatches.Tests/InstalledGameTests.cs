@@ -375,6 +375,38 @@ namespace PopcapPatches.Tests
     }
 
     [Fact]
+    public void Stretch_to_fill_is_optional_and_can_be_turned_off_again()
+    {
+      byte[] original = Originals.Get(Path.Combine(Common, @"Zuma Deluxe\Zuma.exe"));
+      if (original == null) return;
+      Directory.CreateDirectory(temp);
+      BackupStore.Root = Path.Combine(temp, "backups");
+      string exe = Path.Combine(temp, FakeName + ".exe");
+      File.WriteAllBytes(exe, original);
+      Registry.CurrentUser.CreateSubKey(FakeKey).Dispose();
+      var game = new GameInstall { Name = "Depth test", ExePath = exe };
+
+      GameFixer.Fix(game, new FixOptions(), _ => { });
+      Assert.False(GameFixer.Analyze(game).Stretch.IsPatched); // off by default
+
+      GameFixer.Fix(game, new FixOptions { StretchToFill = true }, _ => { });
+      var stretched = GameFixer.Analyze(game);
+      Assert.True(stretched.Stretch.IsPatched);
+      byte[] bytes = File.ReadAllBytes(exe);
+      // mov [edi+0xA8], ebx ; mov [edi+0xA4], 0 ; xor eax, eax
+      Assert.Equal(new byte[] { 0x89, 0x9F, 0xA8, 0x00, 0x00, 0x00, 0xC7, 0x87, 0xA4, 0x00, 0x00, 0x00, 0, 0, 0, 0, 0x33, 0xC0 },
+        bytes.Skip(stretched.Stretch.Offset).Take(18).ToArray());
+
+      GameFixer.Fix(game, new FixOptions { StretchToFill = false }, _ => { });
+      var unstretched = GameFixer.Analyze(game);
+      Assert.False(unstretched.Stretch.IsPatched);
+      Assert.Equal(original.Skip(unstretched.Stretch.Offset).Take(39), File.ReadAllBytes(exe).Skip(unstretched.Stretch.Offset).Take(39));
+
+      GameFixer.Undo(game, _ => { });
+      Assert.Equal(original, File.ReadAllBytes(exe));
+    }
+
+    [Fact]
     public void The_game_cursor_can_be_chosen_explicitly()
     {
       byte[] original = Originals.Get(Path.Combine(Common, @"Zuma Deluxe\Zuma.exe"));

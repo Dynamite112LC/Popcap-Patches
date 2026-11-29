@@ -28,6 +28,8 @@ namespace PopcapPatches.Core
     public bool FullScreen32Bit = true;
     /// <summary>Stop the older framework's cursor thread painting on the screen, so the game's own cursor is drawn with each frame.</summary>
     public bool SmoothGameCursor = true;
+    /// <summary>Stretch the 4:3 picture to fill a widescreen display in full screen (older games; off by default because it looks wider).</summary>
+    public bool StretchToFill;
     public bool HiRes = true;
     public ScreenChoice Screen = ScreenChoice.Keep;
   }
@@ -69,6 +71,7 @@ namespace PopcapPatches.Core
     /// <summary>The cursor-thread decision, or null when the game has none the tool can change.</summary>
     public CursorThreadPatch CursorThread;
     public TabletFlipPatch TabletFlip;
+    public StretchPatch Stretch;
     /// <summary>The game's own cursor can be made smooth: both parts of the fix were found (older DirectDraw games only).</summary>
     public bool CanSmoothCursor => CursorThread != null && TabletFlip != null;
     public bool CursorSmoothed => CanSmoothCursor && CursorThread.IsPatched && TabletFlip.IsPatched;
@@ -102,6 +105,7 @@ namespace PopcapPatches.Core
         {
           a.CursorThread = CursorThreadPatch.Find(a.File);
           a.TabletFlip = TabletFlipPatch.Find(a.File);
+          a.Stretch = StretchPatch.Find(a.File);
         }
       }
       catch (PatchException e) { a.Error = e.Message; }
@@ -213,7 +217,10 @@ namespace PopcapPatches.Core
       var tabletFlip = options.SmoothGameCursor && olderEngine ? TabletFlipPatch.Find(file) : null;
       if (cursorThread == null || tabletFlip == null) { cursorThread = null; tabletFlip = null; }
       bool changesCursor = cursorThread != null && (!cursorThread.IsPatched || !tabletFlip.IsPatched);
-      bool changesFile = wanted.Any(s => !s.Patched) || changesDepth || changesCursor;
+      var stretch = olderEngine ? StretchPatch.Find(file) : null;
+      bool addsStretch = stretch != null && options.StretchToFill && !stretch.IsPatched;
+      bool removesStretch = stretch != null && !options.StretchToFill && stretch.IsPatched;
+      bool changesFile = wanted.Any(s => !s.Patched) || changesDepth || changesCursor || addsStretch || removesStretch;
       if (changesFile || scan.Sites.Any(s => s.Patched))
       {
         // A changed file must also pass the game's own "has this file been changed" check.
@@ -222,11 +229,17 @@ namespace PopcapPatches.Core
           log("Note: this version's file-change check was not found. If the game will not start, press Undo.");
       }
 
-      if (wanted.Any(s => !s.Patched) || changesDepth || changesCursor)
+      if (wanted.Any(s => !s.Patched) || changesDepth || changesCursor || addsStretch || removesStretch)
       {
         byte[] patched = Patcher.Apply(original, wanted);
         if (changesDepth) patched = depth.ApplyTo(patched);
         if (changesCursor) patched = tabletFlip.ApplyTo(cursorThread.ApplyTo(patched));
+        if (addsStretch) patched = stretch.ApplyTo(patched);
+        if (removesStretch)
+        {
+          var store = new BackupStore(game);
+          patched = stretch.RestoreFrom(patched, store.HasOriginalExe ? System.IO.File.ReadAllBytes(store.ExeFile) : null);
+        }
         var patchedFile = GameFile.Load(patched);
         var check = CheckFinder.Scan(patchedFile);
         foreach (var kind in wanted.Select(s => s.Check).Distinct())
@@ -236,10 +249,14 @@ namespace PopcapPatches.Core
           throw new PatchException("The full-screen colour change did not verify, so nothing was written.");
         if (changesCursor && (CursorThreadPatch.Find(patchedFile)?.IsPatched != true || TabletFlipPatch.Find(patchedFile)?.IsPatched != true))
           throw new PatchException("The cursor change did not verify, so nothing was written.");
+        if ((addsStretch || removesStretch) && StretchPatch.Find(patchedFile)?.IsPatched != options.StretchToFill)
+          throw new PatchException("The stretch change did not verify, so nothing was written.");
         ReplaceFile(game.ExePath, patched);
         var parts = wanted.Where(s => !s.Patched).Select(s => Describe(s.Check)).Distinct().ToList();
         if (changesDepth) parts.Add("32-bit colour in full screen");
         if (changesCursor) parts.Add("smooth game cursor");
+        if (addsStretch) parts.Add("stretch to fill the screen");
+        if (removesStretch) parts.Add("black bars restored (no stretch)");
         log("Game file patched (" + string.Join(", ", parts) + ").");
       }
       else if (wanted.Count > 0)

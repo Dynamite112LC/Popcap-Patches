@@ -32,6 +32,7 @@ Game not listed (disc, PopCap or other download)? Press **Add a game file…** o
 | Turn on smooth 3D graphics | Removes the video memory test, turns 3D on, and makes the game re-test your card |
 | Remove the "unsupported video card" warning | Removes the warning that discourages 3D on cards the game does not know |
 | Use 32-bit colour in full screen | Older games (for example Zuma Deluxe) ask for 16-bit colour in full screen, which Windows can only emulate. This makes them ask for 32-bit instead. See [Zuma Deluxe in full screen](#zuma-deluxe-in-full-screen) |
+| Stretch the picture to fill a widescreen display | Older games only, off by default. Removes the black bars in full screen by stretching the 4:3 picture across the screen; the mouse still aims correctly |
 | Draw the game's own cursor with each frame | Older games only. Makes the game's own cursor smooth everywhere, including loading screens and pop-ups, and removes a cause of freezes. See [Zuma Deluxe in full screen](#zuma-deluxe-in-full-screen) |
 | Cursor | **Recommended** picks per game: the game's own cursor when the tool can make it smooth (older games) or when it is reliable anyway (Direct3D 9 games such as Zuma's Revenge), otherwise the Windows cursor |
 | Use high-resolution graphics | Turns on the sharper art in games that have it (for example Zuma's Revenge) and relaxes the rule that only allows it on NVIDIA and ATI cards. See [High resolution in Zuma's Revenge](#high-resolution-in-zumas-revenge) |
@@ -70,7 +71,9 @@ Zuma Deluxe and other games built on the older PopCap framework had two full-scr
 
   The tool keeps page flipping on for Tablet PCs and changes the cursor thread. Instead of painting, it sets the framework's own "cursor needs redrawing" flag, so the game draws a normal frame with the cursor in it. All three changes are found by code shape, and the flag's offset is read from the game's code.
 
-Tested on Steam Zuma Deluxe (Intel Iris Xe, 1920x1080, touchscreen): full screen in 32-bit colour with 3D on, the game's own cursor smooth everywhere, and no freezes. The game only renders at 640x480 (4:3), so it shows black bars on a widescreen display. To fill the screen instead, set your graphics driver's scaling to "Stretch". The picture will look wide.
+**Black bars and stretching.** On a widescreen display the framework does not switch the display to 640x480. It stays at the desktop resolution and draws its 4:3 picture centred, with black bars at the sides. Windows and graphics-driver scaling settings therefore have no effect. The optional **Stretch the picture to fill a widescreen display** setting changes that one calculation (width = desktop width, left edge = 0), so the picture fills the screen. The mouse follows automatically, because the framework maps it through the same rectangle. It is off by default because everything looks wider. Unticking it later restores the original code from the backup.
+
+Tested on Steam Zuma Deluxe (Intel Iris Xe, 1920x1080, touchscreen): full screen in 32-bit colour with 3D on, the game's own cursor smooth everywhere, stretched to fill the screen with correct aiming, and no freezes.
 
 Wrappers were tried and are not used. dgVoodoo2 fixed the shape, but the cursor still flickered and the game froze within a minute; the freezes involved the Steam overlay's cursor hooks. If you add a DirectDraw wrapper yourself, turn off the Steam overlay for that game. For a borderless window, [DDrawCompat](https://github.com/narzoul/DDrawCompat) has a report of Zuma Deluxe working perfectly on Windows 11.
 
@@ -88,7 +91,7 @@ After fixing, the first start re-tests your graphics card, so judge 3D and the c
 ## Known limits
 
 - **Full screen in older games:** fixed for Zuma Deluxe (see above). Other old games such as the Peggle series are untested; if full screen misbehaves, play in a window. Store versions run the game from `C:\ProgramData\PopCap Games\<Game>\popcapgame1.exe`, so a wrapper DLL placed only in the Steam folder is not loaded.
-- **Aspect ratio:** in full screen these 4:3 games may be stretched or cropped on wide screens. A wrapper set to keep the aspect ratio fixes this.
+- **Aspect ratio:** Zuma Deluxe can keep its 4:3 shape with black bars or, with the stretch option, fill a widescreen display. Other games are untested.
 - **Laptops with two graphics chips:** the game remembers its 3D test per graphics chip. If it starts on the other chip it tests again.
 - **Peggle on Steam:** if a patched Peggle reports *Unable to load Steam.dll*, see [this Steam guide](https://steamcommunity.com/sharedfiles/filedetails/?id=2328380020).
 
@@ -102,7 +105,7 @@ After fixing, the first start re-tests your graphics card, so judge 3D and the c
 ```
 PopcapPatches.exe --report report.txt [extra-game.exe ...]
 PopcapPatches.exe --patch-copy game.exe patched.exe
-PopcapPatches.exe --fix game.exe
+PopcapPatches.exe --fix game.exe [--stretch]
 PopcapPatches.exe --undo game.exe
 ```
 

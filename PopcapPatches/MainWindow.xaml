@@ -94,6 +94,11 @@
           IsEnabled="{Binding NotBusy}"
           Visibility="{Binding Selected.HasCursorThread, Converter={StaticResource Visible}}"
           Content="Draw the game's own cursor with each frame (stops flicker and freezes)" />
+        <CheckBox
+          IsChecked="{Binding StretchToFill}"
+          IsEnabled="{Binding NotBusy}"
+          Visibility="{Binding Selected.HasStretch, Converter={StaticResource Visible}}"
+          Content="Stretch the picture to fill a widescreen display (no black bars, looks wider)" />
         <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
           <TextBlock Text="Cursor:" VerticalAlignment="Center" Margin="0,0,8,0" />
           <ComboBox SelectedIndex="{Binding CursorIndex}" IsEnabled="{Binding NotBusy}" MinWidth="260">
