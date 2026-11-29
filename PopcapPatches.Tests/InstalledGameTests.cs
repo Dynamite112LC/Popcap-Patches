@@ -303,7 +303,7 @@ namespace PopcapPatches.Tests
     }
 
     [Fact]
-    public void Fixing_Zuma_Deluxe_sets_32_bit_full_screen_and_the_windows_cursor_then_undo_restores()
+    public void Fixing_Zuma_Deluxe_sets_32_bit_full_screen_and_a_smooth_game_cursor_then_undo_restores()
     {
       byte[] original = Originals.Get(Path.Combine(Common, @"Zuma Deluxe\Zuma.exe"));
       if (original == null) return;
@@ -331,18 +331,47 @@ namespace PopcapPatches.Tests
       Assert.True(after.Depth.Is32Bit);
       Assert.True(after.Scan.Sites.All(s => s.Patched));
       Assert.Contains(log, l => l.Contains("32-bit colour in full screen"));
+      Assert.True(after.CursorThread.IsPatched);
+      Assert.True(after.TabletFlip.IsPatched);
+      Assert.True(after.CursorSmoothed);
+      Assert.Contains(log, l => l.Contains("smooth game cursor"));
       using (var key = Registry.CurrentUser.OpenSubKey(FakeKey))
-        Assert.Equal(0, key.GetValue("CustomCursors")); // Windows cursor recommended for this engine
+        Assert.Equal(1, key.GetValue("CustomCursors")); // the game's own cursor, now drawn with each frame
 
-      // Only the expected bytes differ: three jumps (8 bytes) and the colour depth.
+      // Only the expected bytes differ: three jumps (8 bytes), the colour depth and the cursor jump.
       byte[] patched = File.ReadAllBytes(exe);
       Assert.Equal(original.Length, patched.Length);
-      Assert.InRange(original.Zip(patched, (x, y) => x != y ? 1 : 0).Sum(), 4, 9);
+      // Jumps (8), colour depth (1), Tablet PC no-ops (6) and the rewritten idle branch of the cursor thread (up to 23).
+      Assert.InRange(original.Zip(patched, (x, y) => x != y ? 1 : 0).Sum(), 15, 40);
+      // The idle branch now reads: mov byte [esi+0x501], 1 ; jmp short to the store branch.
+      Assert.Equal(0x501, after.CursorThread.DirtyFlag);
+      int branch = after.CursorThread.Offset + 2;
+      Assert.Equal(new byte[] { 0xC6, 0x86, 0x01, 0x05, 0x00, 0x00, 0x01, 0xEB }, patched.Skip(branch).Take(8).ToArray());
+      Assert.Equal(0x76, patched[after.CursorThread.Offset]); // the idle test itself is kept
 
       GameFixer.Undo(game, log.Add);
       Assert.Equal(original, File.ReadAllBytes(exe));
       using (var key = Registry.CurrentUser.OpenSubKey(FakeKey))
         Assert.Equal(1, key.GetValue("CustomCursors"));
+    }
+
+    [Fact]
+    public void Without_the_cursor_fix_the_windows_cursor_is_recommended()
+    {
+      byte[] original = Originals.Get(Path.Combine(Common, @"Zuma Deluxe\Zuma.exe"));
+      if (original == null) return;
+      Directory.CreateDirectory(temp);
+      BackupStore.Root = Path.Combine(temp, "backups");
+      string exe = Path.Combine(temp, FakeName + ".exe");
+      File.WriteAllBytes(exe, original);
+      using (var key = Registry.CurrentUser.CreateSubKey(FakeKey)) key.SetValue("CustomCursors", 1, RegistryValueKind.DWord);
+      var game = new GameInstall { Name = "Depth test", ExePath = exe };
+
+      GameFixer.Fix(game, new FixOptions { SmoothGameCursor = false }, _ => { });
+      using (var key = Registry.CurrentUser.OpenSubKey(FakeKey))
+        Assert.Equal(0, key.GetValue("CustomCursors"));
+      Assert.False(GameFixer.Analyze(game).CursorThread.IsPatched);
+      Assert.False(GameFixer.Analyze(game).TabletFlip.IsPatched);
     }
 
     [Fact]

@@ -71,7 +71,9 @@ namespace PopcapPatches.Core
       }
       foreach (string note in a.Scan.Notes) text.AppendLine("Note: " + note);
       text.AppendLine("Graphics: " + (a.UsesDirect3D9 ? "Direct3D 9" : "DirectDraw / Direct3D 7")
-        + "; full-screen colour: " + (a.Depth == null ? "not found" : a.Depth.Bits + "-bit at 0x" + a.Depth.Offset.ToString("X")));
+        + "; full-screen colour: " + (a.Depth == null ? "not found" : a.Depth.Bits + "-bit at 0x" + a.Depth.Offset.ToString("X"))
+        + "; cursor thread: " + (a.CursorThread == null ? "not found" : (a.CursorThread.IsPatched ? "fixed" : "original") + " at 0x" + a.CursorThread.Offset.ToString("X"))
+        + "; Tablet PC page flip: " + (a.TabletFlip == null ? "not found" : (a.TabletFlip.IsPatched ? "kept on" : "original") + " at 0x" + a.TabletFlip.Offset.ToString("X")));
 
       text.AppendLine("compat.cfg: " + (a.HasCompat ? (a.CompatModified ? "modified by this tool" : "original") : "none"));
       text.AppendLine("Steam API used by game: " + (a.UsesSteamApi ? "yes" : "no")

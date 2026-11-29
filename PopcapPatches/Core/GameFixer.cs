@@ -26,6 +26,8 @@ namespace PopcapPatches.Core
     public CursorChoice Cursor = CursorChoice.Recommended;
     /// <summary>Ask for 32-bit colour in full screen instead of the emulated 16-bit (older games only).</summary>
     public bool FullScreen32Bit = true;
+    /// <summary>Stop the older framework's cursor thread painting on the screen, so the game's own cursor is drawn with each frame.</summary>
+    public bool SmoothGameCursor = true;
     public bool HiRes = true;
     public ScreenChoice Screen = ScreenChoice.Keep;
   }
@@ -64,12 +66,19 @@ namespace PopcapPatches.Core
     public bool UsesDirect3D9;
     /// <summary>The full-screen colour setting, or null when the game has none the tool can change.</summary>
     public FullScreenDepth Depth;
+    /// <summary>The cursor-thread decision, or null when the game has none the tool can change.</summary>
+    public CursorThreadPatch CursorThread;
+    public TabletFlipPatch TabletFlip;
+    /// <summary>The game's own cursor can be made smooth: both parts of the fix were found (older DirectDraw games only).</summary>
+    public bool CanSmoothCursor => CursorThread != null && TabletFlip != null;
+    public bool CursorSmoothed => CanSmoothCursor && CursorThread.IsPatched && TabletFlip.IsPatched;
     public bool IsRunning;
     public GameState State;
 
     public bool SupportsHiRes => CompatControlsHiRes || HiRes != null;
     public bool CanFix => State != GameState.Unreadable;
-    public bool RecommendsGameCursor => UsesDirect3D9;
+    /// <summary>The game's own cursor is the better choice when it is drawn reliably: Direct3D 9 games, or older ones once the cursor thread is fixed.</summary>
+    public bool RecommendsGameCursor => UsesDirect3D9 || CanSmoothCursor;
   }
 
   static class GameFixer
@@ -89,6 +98,11 @@ namespace PopcapPatches.Core
         a.UsesSteamApi = MentionsSteamApi(a.File);
         a.UsesDirect3D9 = FullScreenDepth.UsesDirect3D9(a.File);
         a.Depth = FullScreenDepth.Find(a.File);
+        if (!a.UsesDirect3D9)
+        {
+          a.CursorThread = CursorThreadPatch.Find(a.File);
+          a.TabletFlip = TabletFlipPatch.Find(a.File);
+        }
       }
       catch (PatchException e) { a.Error = e.Message; }
       catch (IOException e) { a.Error = e.Message; }
@@ -193,7 +207,13 @@ namespace PopcapPatches.Core
 
       var depth = options.FullScreen32Bit ? FullScreenDepth.Find(file) : null;
       bool changesDepth = depth != null && !depth.Is32Bit;
-      bool changesFile = wanted.Any(s => !s.Patched) || changesDepth;
+      // Both parts or neither: without page flipping the frames carry no cursor, so the thread fix alone would hide it.
+      bool olderEngine = !FullScreenDepth.UsesDirect3D9(file);
+      var cursorThread = options.SmoothGameCursor && olderEngine ? CursorThreadPatch.Find(file) : null;
+      var tabletFlip = options.SmoothGameCursor && olderEngine ? TabletFlipPatch.Find(file) : null;
+      if (cursorThread == null || tabletFlip == null) { cursorThread = null; tabletFlip = null; }
+      bool changesCursor = cursorThread != null && (!cursorThread.IsPatched || !tabletFlip.IsPatched);
+      bool changesFile = wanted.Any(s => !s.Patched) || changesDepth || changesCursor;
       if (changesFile || scan.Sites.Any(s => s.Patched))
       {
         // A changed file must also pass the game's own "has this file been changed" check.
@@ -202,10 +222,11 @@ namespace PopcapPatches.Core
           log("Note: this version's file-change check was not found. If the game will not start, press Undo.");
       }
 
-      if (wanted.Any(s => !s.Patched) || changesDepth)
+      if (wanted.Any(s => !s.Patched) || changesDepth || changesCursor)
       {
         byte[] patched = Patcher.Apply(original, wanted);
         if (changesDepth) patched = depth.ApplyTo(patched);
+        if (changesCursor) patched = tabletFlip.ApplyTo(cursorThread.ApplyTo(patched));
         var patchedFile = GameFile.Load(patched);
         var check = CheckFinder.Scan(patchedFile);
         foreach (var kind in wanted.Select(s => s.Check).Distinct())
@@ -213,9 +234,12 @@ namespace PopcapPatches.Core
             throw new PatchException("The patch did not verify (" + kind + "), so nothing was written.");
         if (changesDepth && FullScreenDepth.Find(patchedFile)?.Is32Bit != true)
           throw new PatchException("The full-screen colour change did not verify, so nothing was written.");
+        if (changesCursor && (CursorThreadPatch.Find(patchedFile)?.IsPatched != true || TabletFlipPatch.Find(patchedFile)?.IsPatched != true))
+          throw new PatchException("The cursor change did not verify, so nothing was written.");
         ReplaceFile(game.ExePath, patched);
         var parts = wanted.Where(s => !s.Patched).Select(s => Describe(s.Check)).Distinct().ToList();
         if (changesDepth) parts.Add("32-bit colour in full screen");
+        if (changesCursor) parts.Add("smooth game cursor");
         log("Game file patched (" + string.Join(", ", parts) + ").");
       }
       else if (wanted.Count > 0)
@@ -235,8 +259,9 @@ namespace PopcapPatches.Core
         // A display change left unconfirmed makes the game undo it on the next start.
         if (registry.GetInt(GameRegistry.NeedsConfirmation) == 1)
           registry.SetInt(GameRegistry.NeedsConfirmation, 0);
+        bool smoothCursorAvailable = cursorThread != null;
         bool gameCursor = options.Cursor == CursorChoice.Game
-          || (options.Cursor == CursorChoice.Recommended && FullScreenDepth.UsesDirect3D9(file));
+          || (options.Cursor == CursorChoice.Recommended && (FullScreenDepth.UsesDirect3D9(file) || smoothCursorAvailable));
         if (registry.SetInt(GameRegistry.CustomCursors, gameCursor ? 1 : 0))
           log(gameCursor ? "The game's own cursor turned on." : "Windows cursor turned on (smooth in full screen).");
         if (options.Screen != ScreenChoice.Keep)

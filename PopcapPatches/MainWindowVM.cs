@@ -59,6 +59,7 @@ namespace PopcapPatches
     public bool CanUndo => Analysis.HasBackup;
     public bool SupportsHiRes => Analysis.SupportsHiRes;
     public bool HasFullScreenDepth => Analysis.Depth != null;
+    public bool HasCursorThread => Analysis.CanSmoothCursor;
     public string RecommendedCursorText => Analysis.RecommendsGameCursor
       ? "Recommended for this game (its own cursor)"
       : "Recommended for this game (Windows cursor)";
@@ -239,6 +240,7 @@ namespace PopcapPatches
     public bool Enable3D { get; set; } = true;
     public bool RemoveCardWarning { get; set; } = true;
     public bool FullScreen32Bit { get; set; } = true;
+    public bool SmoothGameCursor { get; set; } = true;
     /// <summary>0 = recommended for this game, 1 = Windows cursor, 2 = the game's own cursor.</summary>
     public int CursorIndex { get; set; }
     public bool HiRes { get; set; } = true;
@@ -313,6 +315,7 @@ namespace PopcapPatches
       RemoveCardWarning = RemoveCardWarning,
       Cursor = CursorIndex == 1 ? CursorChoice.Windows : CursorIndex == 2 ? CursorChoice.Game : CursorChoice.Recommended,
       FullScreen32Bit = FullScreen32Bit,
+      SmoothGameCursor = SmoothGameCursor,
       HiRes = HiRes,
       Screen = ScreenIndex == 1 ? ScreenChoice.Windowed : ScreenIndex == 2 ? ScreenChoice.FullScreen : ScreenChoice.Keep,
     };

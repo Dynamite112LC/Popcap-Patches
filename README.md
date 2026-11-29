@@ -32,7 +32,8 @@ Game not listed (disc, PopCap or other download)? Press **Add a game file…** o
 | Turn on smooth 3D graphics | Removes the video memory test, turns 3D on, and makes the game re-test your card |
 | Remove the "unsupported video card" warning | Removes the warning that discourages 3D on cards the game does not know |
 | Use 32-bit colour in full screen | Older games (for example Zuma Deluxe) ask for 16-bit colour in full screen, which Windows can only emulate. This makes them ask for 32-bit instead. See [Zuma Deluxe in full screen](#zuma-deluxe-in-full-screen) |
-| Cursor | **Recommended** picks per game: the Windows cursor for older DirectDraw games, whose own cursor flickers, and the game's own cursor for Direct3D 9 games such as Zuma's Revenge, where the Windows cursor can vanish in full screen |
+| Draw the game's own cursor with each frame | Older games only. Makes the game's own cursor smooth everywhere, including loading screens and pop-ups, and removes a cause of freezes. See [Zuma Deluxe in full screen](#zuma-deluxe-in-full-screen) |
+| Cursor | **Recommended** picks per game: the game's own cursor when the tool can make it smooth (older games) or when it is reliable anyway (Direct3D 9 games such as Zuma's Revenge), otherwise the Windows cursor |
 | Use high-resolution graphics | Turns on the sharper art in games that have it (for example Zuma's Revenge) and relaxes the rule that only allows it on NVIDIA and ATI cards. See [High resolution in Zuma's Revenge](#high-resolution-in-zumas-revenge) |
 | Screen | Sets whether the game starts in a window or full screen |
 
@@ -62,9 +63,14 @@ If your game says **Version not recognised**, press **Copy report** and paste it
 Zuma Deluxe and other games built on the older PopCap framework had two full-screen problems on Windows 10 and 11, and the tool now fixes both without any wrapper DLL:
 
 - **16-bit colour.** The framework hard-codes full screen as 640x480 in 16-bit colour. No modern display offers 16-bit, so Windows wraps the game in its colour-conversion layer (`DWM8And16BitMitigation`, which Windows adds by itself). The tool changes the one byte that requests 16-bit to 32. It finds that byte by the framework's code pattern, not a fixed address, and leaves Direct3D 9 games alone.
-- **The game's own cursor.** With custom cursors on, a separate thread paints the cursor straight onto the screen surface, outside the game's normal drawing, while holding the display lock. Under Windows' full-screen emulation this flickers, and with overlays or wrappers it can deadlock the game. With the Windows cursor the thread stays idle.
+- **The game's own cursor.** Three things combine:
+  - The framework turns full-screen page flipping off whenever Windows reports a Tablet PC (`GetSystemMetrics(SM_TABLETPC)`), so 2003-era pen users could see their cursor. Every touchscreen laptop reports a Tablet PC today. Without page flipping, frames go straight to the screen and never contain the cursor.
+  - The cursor then exists only because a separate thread paints it straight onto the screen surface, while holding the display lock, whenever the game is idle. Under Windows' full-screen emulation this flickers, and with overlays or wrappers it can deadlock the game.
+  - The game only draws a new frame when something changes, so on static screens nothing else would move the cursor.
 
-Tested on Steam Zuma Deluxe (Intel Iris Xe, 1920x1080): full screen in 32-bit colour with 3D on, a smooth cursor, and no freezes. The game only renders at 640x480 (4:3), so it shows black bars on a widescreen display. To fill the screen instead, set your graphics driver's scaling to "Stretch". The picture will look wide.
+  The tool keeps page flipping on for Tablet PCs and changes the cursor thread. Instead of painting, it sets the framework's own "cursor needs redrawing" flag, so the game draws a normal frame with the cursor in it. All three changes are found by code shape, and the flag's offset is read from the game's code.
+
+Tested on Steam Zuma Deluxe (Intel Iris Xe, 1920x1080, touchscreen): full screen in 32-bit colour with 3D on, the game's own cursor smooth everywhere, and no freezes. The game only renders at 640x480 (4:3), so it shows black bars on a widescreen display. To fill the screen instead, set your graphics driver's scaling to "Stretch". The picture will look wide.
 
 Wrappers were tried and are not used. dgVoodoo2 fixed the shape, but the cursor still flickered and the game froze within a minute; the freezes involved the Steam overlay's cursor hooks. If you add a DirectDraw wrapper yourself, turn off the Steam overlay for that game. For a borderless window, [DDrawCompat](https://github.com/narzoul/DDrawCompat) has a report of Zuma Deluxe working perfectly on Windows 11.
 
@@ -96,9 +102,11 @@ After fixing, the first start re-tests your graphics card, so judge 3D and the c
 ```
 PopcapPatches.exe --report report.txt [extra-game.exe ...]
 PopcapPatches.exe --patch-copy game.exe patched.exe
+PopcapPatches.exe --fix game.exe
+PopcapPatches.exe --undo game.exe
 ```
 
-`--report` writes the same report as the button. `--patch-copy` writes a patched copy and leaves the original alone.
+`--report` writes the same report as the button. `--patch-copy` writes a patched copy and leaves the original alone. `--fix` and `--undo` do the same as the buttons, with the default choices. Their log goes to `%TEMP%\PopcapPatches-last.txt`.
 
 ## Building
 

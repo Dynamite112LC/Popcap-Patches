@@ -89,6 +89,11 @@
           IsEnabled="{Binding NotBusy}"
           Visibility="{Binding Selected.HasFullScreenDepth, Converter={StaticResource Visible}}"
           Content="Use 32-bit colour in full screen (stops flicker caused by Windows' 16-bit emulation)" />
+        <CheckBox
+          IsChecked="{Binding SmoothGameCursor}"
+          IsEnabled="{Binding NotBusy}"
+          Visibility="{Binding Selected.HasCursorThread, Converter={StaticResource Visible}}"
+          Content="Draw the game's own cursor with each frame (stops flicker and freezes)" />
         <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
           <TextBlock Text="Cursor:" VerticalAlignment="Center" Margin="0,0,8,0" />
           <ComboBox SelectedIndex="{Binding CursorIndex}" IsEnabled="{Binding NotBusy}" MinWidth="260">

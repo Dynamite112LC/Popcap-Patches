@@ -25,6 +25,8 @@ namespace PopcapPatches
     /// installed game:
     ///   PopcapPatches.exe --report out.txt [extra.exe ...]
     ///   PopcapPatches.exe --patch-copy game.exe patched.exe
+    ///   PopcapPatches.exe --fix game.exe      (the Fix button, default choices; log in %TEMP%\PopcapPatches-last.txt)
+    ///   PopcapPatches.exe --undo game.exe
     /// Returns 0 on success, 1 when nothing could be patched, 2 on bad usage or errors.
     /// </summary>
     static int RunCommandLine(string[] args)
@@ -37,6 +39,18 @@ namespace PopcapPatches
           foreach (string extra in args.Skip(2))
             games.Add(new GameInstall { Name = Path.GetFileNameWithoutExtension(extra), ExePath = Path.GetFullPath(extra) });
           File.WriteAllText(args[1], Report.Build(games));
+          return 0;
+        }
+        if ((args[0] == "--fix" || args[0] == "--undo") && args.Length == 2)
+        {
+          // Same as pressing Fix (with the default choices) or Undo in the window.
+          string exe = Path.GetFullPath(args[1]);
+          var game = SteamLibrary.FindPopcapGames().FirstOrDefault(g => string.Equals(g.ExePath, exe, StringComparison.OrdinalIgnoreCase))
+            ?? new GameInstall { Name = Path.GetFileNameWithoutExtension(exe), ExePath = exe };
+          var log = new List<string>();
+          if (args[0] == "--fix") GameFixer.Fix(game, new FixOptions(), log.Add);
+          else GameFixer.Undo(game, log.Add);
+          File.WriteAllLines(Path.Combine(Path.GetTempPath(), "PopcapPatches-last.txt"), log);
           return 0;
         }
         if (args[0] == "--patch-copy" && args.Length == 3)
