@@ -276,6 +276,10 @@ namespace PopcapPatches.Core
         // A display change left unconfirmed makes the game undo it on the next start.
         if (registry.GetInt(GameRegistry.NeedsConfirmation) == 1)
           registry.SetInt(GameRegistry.NeedsConfirmation, 0);
+        // Left at 1 when the game crashed or froze; the game may then start in a cautious mode.
+        // Fix only runs while the game is closed, so clearing it is safe.
+        if (registry.GetInt("InProgress") == 1 && registry.SetInt("InProgress", 0))
+          log("Cleared the game's \"last run crashed\" flag.");
         bool smoothCursorAvailable = cursorThread != null;
         bool gameCursor = options.Cursor == CursorChoice.Game
           || (options.Cursor == CursorChoice.Recommended && (FullScreenDepth.UsesDirect3D9(file) || smoothCursorAvailable));

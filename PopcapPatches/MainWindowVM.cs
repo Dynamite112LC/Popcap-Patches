@@ -157,7 +157,7 @@ namespace PopcapPatches
           return "No saved settings yet. Start the game once so it creates them.";
         var lines = new List<string>
         {
-          "3D graphics: " + OnOff(Analysis.Is3D),
+          "3D graphics: " + (Analysis.Is3D == null ? "the game decides (on when your card passes its own test)" : OnOff(Analysis.Is3D)),
           "Screen: " + (Analysis.ScreenMode == null ? "not set" : Analysis.ScreenMode == 0 ? "window" : "full screen"),
           "Game-drawn cursor: " + OnOff(Analysis.CustomCursors),
         };
@@ -216,6 +216,7 @@ namespace PopcapPatches
         Changed(nameof(HasSelection));
         Changed(nameof(NoSelection));
         Changed(nameof(CanAct));
+        SyncOptionsWithGame();
       }
     }
 
@@ -242,7 +243,15 @@ namespace PopcapPatches
     public bool RemoveCardWarning { get; set; } = true;
     public bool FullScreen32Bit { get; set; } = true;
     public bool SmoothGameCursor { get; set; } = true;
-    public bool StretchToFill { get; set; }
+    bool stretchToFill;
+    public bool StretchToFill
+    {
+      get => stretchToFill;
+      set { stretchToFill = value; Changed(); }
+    }
+
+    /// <summary>Options that are a choice rather than a fix start from the game's current state, so Fix never silently undoes them.</summary>
+    void SyncOptionsWithGame() => StretchToFill = Selected?.Analysis.Stretch?.IsPatched ?? false;
     /// <summary>0 = recommended for this game, 1 = Windows cursor, 2 = the game's own cursor.</summary>
     public int CursorIndex { get; set; }
     public bool HiRes { get; set; } = true;
@@ -351,6 +360,7 @@ namespace PopcapPatches
       {
         var analysis = await Task.Run(() => GameFixer.Analyze(game.Install));
         game.Update(analysis);
+        if (game == Selected) SyncOptionsWithGame();
         NotBusy = true;
       }
     }

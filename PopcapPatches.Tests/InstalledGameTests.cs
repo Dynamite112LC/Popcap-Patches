@@ -182,6 +182,7 @@ namespace PopcapPatches.Tests
         key.SetValue("MusicVolume", 85, RegistryValueKind.DWord);
         key.SetValue("LastUser", "Player", RegistryValueKind.String);
         key.SetValue("NeedsConfirmation", 1, RegistryValueKind.DWord);
+        key.SetValue("InProgress", 1, RegistryValueKind.DWord);
         using (var test = key.CreateSubKey("Test3D"))
           test.SetValue("FailureReason", "Not enough video memory.", RegistryValueKind.String);
       }
@@ -203,6 +204,7 @@ namespace PopcapPatches.Tests
         Assert.Equal(0, key.GetValue("ScreenMode"));
         Assert.Equal(1, key.GetValue("HiRes")); // compat.cfg controls hi-res in this game
         Assert.Equal(0, key.GetValue("NeedsConfirmation"));
+        Assert.Equal(0, key.GetValue("InProgress"));
         Assert.DoesNotContain("Test3D", key.GetSubKeyNames());
         // The start-up code reads hi-res from the retail key, so it must be set there too.
         using (var retail = Registry.CurrentUser.OpenSubKey(FakeRetailKey))
