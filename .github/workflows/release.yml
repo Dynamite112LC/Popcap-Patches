@@ -1,0 +1,107 @@
+name: Release
+
+# Push a tag such as v2.2.0 (matching <Version> in PopcapPatches.csproj) to build,
+# test, optionally sign, and publish a GitHub release with PopcapPatches.exe.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Check the tag matches the project version
+        shell: pwsh
+        run: |
+          $tag = '${{ github.ref_name }}'.TrimStart('v')
+          [xml]$project = Get-Content PopcapPatches/PopcapPatches.csproj
+          $version = @($project.Project.PropertyGroup.Version | Where-Object { $_ })[0]
+          if ($version -ne $tag) { throw "Tag v$tag does not match <Version>$version</Version> in PopcapPatches.csproj" }
+
+      - name: Build
+        run: dotnet build PopcapPatches.sln -c Release -nologo
+
+      - name: Test
+        run: dotnet test PopcapPatches.sln -c Release --no-build -nologo
+
+      - name: Upload unsigned PopcapPatches.exe
+        id: unsigned
+        uses: actions/upload-artifact@v4
+        with:
+          name: PopcapPatches-unsigned
+          path: PopcapPatches/bin/Release/net48/PopcapPatches.exe
+          if-no-files-found: error
+
+      # Code signing through SignPath Foundation (free for open-source projects).
+      # Inactive until the repository variable SIGNPATH_ORGANIZATION_ID is set; see docs/SIGNING.md.
+      - name: Sign with SignPath
+        if: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed
+
+      - name: Upload signed PopcapPatches.exe
+        if: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: PopcapPatches-signed
+          path: signed/PopcapPatches.exe
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download the signed build if there is one
+        if: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: PopcapPatches-signed
+          path: out
+
+      - name: Otherwise download the unsigned build
+        if: ${{ vars.SIGNPATH_ORGANIZATION_ID == '' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: PopcapPatches-unsigned
+          path: out
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNED: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+        run: |
+          sha=$(sha256sum out/PopcapPatches.exe | cut -d' ' -f1)
+          {
+            echo "Download \`PopcapPatches.exe\`, run it, pick your game and press **Fix this game**. **Undo** puts everything back."
+            echo
+            if [ "$SIGNED" = "true" ]; then
+              echo "This build is code-signed."
+            else
+              echo "Windows SmartScreen may warn that the program is unrecognised because this build is not code-signed. Choose **More info**, then **Run anyway**."
+            fi
+            echo
+            echo "Built and tested by GitHub Actions from commit ${GITHUB_SHA}."
+            echo
+            echo "**SHA-256 of \`PopcapPatches.exe\`:** \`${sha}\`"
+          } > notes.md
+          gh release create "${GITHUB_REF_NAME}" out/PopcapPatches.exe \
+            --repo "${GITHUB_REPOSITORY}" \
+            --title "Popcap Patches ${GITHUB_REF_NAME#v}" \
+            --notes-file notes.md \
+            --generate-notes

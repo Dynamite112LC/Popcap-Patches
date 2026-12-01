@@ -1,0 +1,35 @@
+name: Build
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Build
+        run: dotnet build PopcapPatches.sln -c Release -nologo
+
+      # Tests that need installed games or the original issues' game files pass
+      # trivially here; the rest (patterns, patching, compat.cfg, Steam parsing) run.
+      - name: Test
+        run: dotnet test PopcapPatches.sln -c Release --no-build -nologo
+
+      - name: Upload PopcapPatches.exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: PopcapPatches
+          path: PopcapPatches/bin/Release/net48/PopcapPatches.exe
+          if-no-files-found: error
