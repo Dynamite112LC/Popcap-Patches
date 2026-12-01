@@ -145,3 +145,16 @@ dotnet test
 ```
 
 Tests that use real game files run when Zuma Deluxe, Zuma's Revenge or Plants vs. Zombies are installed from Steam in the default folder, and pass trivially otherwise. To also test Peggle, Chuzzle and the Japanese Bejeweled Twist, set `POPCAP_EXTRA_GAMES` to a folder containing `Peggle.exe`, `Chuzzle.exe` and `BejeweledTwist.exe`. They only read the installed games; patching is tested on copies. If `dotnet test` reports *No test is available*, the folder path is too long for .NET Framework: clone the repository to a shorter path such as `C:\src`.
+
+GitHub Actions builds and tests every push and pull request (`.github/workflows/build.yml`) and keeps the program as a downloadable build artifact.
+
+## Releasing
+
+Set `<Version>` in `PopcapPatches/PopcapPatches.csproj`, merge to `master`, then push a matching tag:
+
+```
+git tag v2.2.0
+git push origin v2.2.0
+```
+
+`.github/workflows/release.yml` checks the tag matches the version, builds and tests on GitHub's machines, and publishes the release with `PopcapPatches.exe` and its SHA-256. Releases are not code-signed yet, so Windows SmartScreen may warn on first run. The workflow is ready for free signing through SignPath Foundation; [docs/SIGNING.md](docs/SIGNING.md) lists the steps.
