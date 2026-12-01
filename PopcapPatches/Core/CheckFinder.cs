@@ -54,11 +54,12 @@ namespace PopcapPatches.Core
   /// </summary>
   static class CheckFinder
   {
-    public static readonly IReadOnlyDictionary<CheckKind, string> Messages = new Dictionary<CheckKind, string>
+    public static readonly IReadOnlyDictionary<CheckKind, string[]> Messages = new Dictionary<CheckKind, string[]>
     {
-      { CheckKind.Signature, "Signature check failed on " },
-      { CheckKind.VideoMemory, "Not enough video memory." },
-      { CheckKind.VideoCard, "Unsupported video card: %s" },
+      { CheckKind.Signature, new[] { "Signature check failed on " } },
+      // Chuzzle (2005) spells it "enought" (upstream issue #10).
+      { CheckKind.VideoMemory, new[] { "Not enough video memory.", "Not enought video memory" } },
+      { CheckKind.VideoCard, new[] { "Unsupported video card: %s" } },
     };
 
     // Conditions that mean "the check passed, skip the failure".
@@ -122,11 +123,13 @@ namespace PopcapPatches.Core
     {
       var sites = new List<PatchSite>();
       byte[] data = file.Data;
-      byte[] message = Encoding.ASCII.GetBytes(Messages[kind]);
       var codeRanges = file.Game.CodeRanges(data.Length);
-      int textAt = file.Game.Start;
       int references = 0;
 
+      foreach (string text in Messages[kind])
+      {
+      byte[] message = Encoding.ASCII.GetBytes(text);
+      int textAt = file.Game.Start;
       while ((textAt = ByteSearch.IndexOf(data, message, textAt, file.GameEnd)) >= 0)
       {
         if (file.Game.TryFileOffsetToVa(textAt, out uint address))
@@ -144,7 +147,8 @@ namespace PopcapPatches.Core
               references++;
               var site = kind == CheckKind.VideoCard
                 ? GuardBehindTest(data, at, range.Key)
-                : GuardRightBefore(data, at, range.Key, kind == CheckKind.Signature ? PassedIfNotZero : PassedIfEnough);
+                : GuardRightBefore(data, at, range.Key, kind == CheckKind.Signature ? PassedIfNotZero : PassedIfEnough)
+                  ?? (kind == CheckKind.VideoMemory ? GuardAfterCompare(data, at, range.Key) : null);
               if (site != null && sites.All(s => s.Offset != site.Offset))
               {
                 site.Check = kind;
@@ -156,6 +160,7 @@ namespace PopcapPatches.Core
           }
         }
         textAt++;
+      }
       }
 
       if (references > 0 && sites.Count == 0)
@@ -191,6 +196,30 @@ namespace PopcapPatches.Core
     }
 
     /// <summary>
+    /// Some builds put a few instructions between the guarding jump and the
+    /// push (Chuzzle: cmp eax,ecx ; mov [ebp-24h],eax ; jae ; sub esp,1Ch ; ...).
+    /// Accept a forward "enough" jump within 20 bytes of the push only when a
+    /// compare comes shortly before it, so stray operand bytes are not mistaken
+    /// for a jump.
+    /// </summary>
+    static PatchSite GuardAfterCompare(byte[] d, int push, int lowest)
+    {
+      for (int p = push - 3; p >= Math.Max(lowest + 8, push - 20); p--)
+      {
+        bool pass = Array.IndexOf(PassedIfEnough, d[p]) >= 0;
+        if (!pass && d[p] != 0xEB) continue;
+        int target = p + 2 + (sbyte)d[p + 1];
+        if ((sbyte)d[p + 1] <= 0 || target <= push + 5) continue;
+        bool compareBefore = false;
+        for (int c = p - 8; c < p - 1; c++)
+          if (d[c] == 0x3B || d[c] == 0x39) { compareBefore = true; break; }
+        if (!compareBefore) continue;
+        return new PatchSite { Offset = p, Form = JumpForm.Short, Patched = !pass };
+      }
+      return null;
+    }
+
+    /// <summary>
     /// The guarding jump follows a "test al,al" / "test eax,eax" a little before
     /// the push and jumps past it (video card check). Requiring the test keeps
     /// stray bytes inside other instructions from being mistaken for a jump.
@@ -199,7 +228,10 @@ namespace PopcapPatches.Core
     {
       for (int p = push - 2; p >= Math.Max(lowest + 2, push - 96); p--)
       {
-        bool afterTest = (d[p - 2] == 0x84 || d[p - 2] == 0x85) && d[p - 1] == 0xC0;
+        // test reg,reg with the same register (al/eax, ecx, edx, ebx, esi, edi), e.g. Bejeweled Twist's test edx,edx
+        byte modrm = d[p - 1];
+        bool sameRegister = modrm >= 0xC0 && ((modrm >> 3) & 7) == (modrm & 7);
+        bool afterTest = (d[p - 2] == 0x84 || d[p - 2] == 0x85) && sameRegister;
         if (!afterTest) continue;
 
         if (d[p] == 0x75 || d[p] == 0xEB)

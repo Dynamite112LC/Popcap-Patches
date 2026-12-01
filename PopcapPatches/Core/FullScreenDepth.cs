@@ -39,7 +39,7 @@ namespace PopcapPatches.Core
       FullScreenDepth found = null;
       foreach (var range in file.Game.CodeRanges(file.Data.Length))
       {
-        foreach (int at in Pattern.FindAll(file.Data, range.Key, range.Value, 4))
+        foreach (int at in Pattern.FindAll(file.Data, range.Key, range.Value, int.MaxValue))
         {
           int bits = file.Data[at + DepthByte];
           if (bits != 16 && bits != 32) continue;

@@ -51,13 +51,37 @@ The tool finds the tests by looking for the game's own error messages, so it is 
 
 | Game | Result |
 | --- | --- |
-| Zuma Deluxe | All tests found; full screen switched to 32-bit colour with the Windows cursor |
-| Zuma's Revenge | All tests found, `compat.cfg` updated for 3D and high resolution |
-| Plants vs. Zombies: Game of the Year | All tests found (the previous version of this tool could not patch it) |
+| Game | Result |
+| --- | --- |
+| Zuma Deluxe | All checks found; 32-bit full screen, smooth game cursor, optional stretch. Played and confirmed |
+| Zuma's Revenge | All checks found; `compat.cfg` and high resolution fixed. Played and confirmed |
+| Plants vs. Zombies: Game of the Year | All checks found (the previous version could not patch it) |
+| Peggle Deluxe (Steam) | All checks found, 32-bit full screen and smooth game cursor (upstream issues #1, #7). Checked from the file only |
+| Chuzzle (Steam) | Video memory check found; its message is spelled "enought" (upstream issues #2, #10). Checked from the file only |
+| Bejeweled Twist (Japanese) | Video memory and video card checks found; no DRM launcher (upstream issue #8). Checked from the file only |
 
-Games reported to work with the previous version (Bejeweled 2, 3, Blitz and Twist; Peggle Deluxe and Nights) use the same engine and the earlier patterns are kept as a fallback.
+The Peggle, Chuzzle and Bejeweled Twist files were the ones attached to the original project's issues. Other games built on the same engine (Bejeweled 2, 3 and Blitz, Peggle Nights) should work the same way, and the earlier byte patterns are kept as a fallback.
 
 If your game says **Version not recognised**, press **Copy report** and paste it into a new issue. The report has the bytes around each test and your graphics card, which is enough to add support. It contains no game files and no player names.
+
+## Issues from the original project
+
+Status of the issues reported on [the1812/Popcap-Patches](https://github.com/the1812/Popcap-Patches/issues):
+
+| Issue | Problem | Status |
+| --- | --- | --- |
+| [#1](https://github.com/the1812/Popcap-Patches/issues/1) | Peggle Deluxe (Steam): no match | **Fixed.** All checks found; 32-bit full screen and smooth cursor also apply |
+| [#2](https://github.com/the1812/Popcap-Patches/issues/2) | Zuma Deluxe support | **Fixed and played.** Full screen with 3D, smooth cursor, optional stretch |
+| [#3](https://github.com/the1812/Popcap-Patches/issues/3) | Zuma's Revenge (disc): not working | **Unknown.** No game file was attached; use **Copy report** to help |
+| [#4](https://github.com/the1812/Popcap-Patches/issues/4) | Zuma's Revenge (Origin): no match | **Unknown.** Not checked |
+| [#5](https://github.com/the1812/Popcap-Patches/issues/5) | Zuma's Revenge: hi-res not activated | **Fixed and played.** See [High resolution in Zuma's Revenge](#high-resolution-in-zumas-revenge) |
+| [#6](https://github.com/the1812/Popcap-Patches/issues/6) | Peggle (Steam): Unable to load Steam.dll | **Outside this tool.** A Steam problem; see the Peggle note under [Known limits](#known-limits) |
+| [#7](https://github.com/the1812/Popcap-Patches/issues/7) | Peggle: not both full screen and 3D | **Fixed for Zuma Deluxe** (played); the same fix applies to Peggle |
+| [#8](https://github.com/the1812/Popcap-Patches/issues/8) | Bejeweled Twist (Japanese): no match | **Fixed.** Both video checks found |
+| [#9](https://github.com/the1812/Popcap-Patches/issues/9) | "Too many matches in data" | **Addressed.** The tool now searches only game code and requires one match; no file was attached to confirm |
+| [#10](https://github.com/the1812/Popcap-Patches/issues/10) | Chuzzle: no match | **Fixed.** Video memory check found (its message is spelled "enought") |
+
+"Fixed" without "played" means the game file was checked and patched by the tool, but nobody has played the patched game yet.
 
 ## Zuma Deluxe in full screen
 
@@ -120,4 +144,4 @@ dotnet build -c Release
 dotnet test
 ```
 
-Tests that use real game files run when Zuma Deluxe, Zuma's Revenge or Plants vs. Zombies are installed from Steam in the default folder, and pass trivially otherwise. They only read the installed games; patching is tested on copies. If `dotnet test` reports *No test is available*, the folder path is too long for .NET Framework: clone the repository to a shorter path such as `C:\src`.
+Tests that use real game files run when Zuma Deluxe, Zuma's Revenge or Plants vs. Zombies are installed from Steam in the default folder, and pass trivially otherwise. To also test Peggle, Chuzzle and the Japanese Bejeweled Twist, set `POPCAP_EXTRA_GAMES` to a folder containing `Peggle.exe`, `Chuzzle.exe` and `BejeweledTwist.exe`. They only read the installed games; patching is tested on copies. If `dotnet test` reports *No test is available*, the folder path is too long for .NET Framework: clone the repository to a shorter path such as `C:\src`.
