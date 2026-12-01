@@ -64,6 +64,25 @@ The Peggle, Chuzzle and Bejeweled Twist files were the ones attached to the orig
 
 If your game says **Version not recognised**, press **Copy report** and paste it into a new issue. The report has the bytes around each test and your graphics card, which is enough to add support. It contains no game files and no player names.
 
+## Issues from the original project
+
+Status of the issues reported on [the1812/Popcap-Patches](https://github.com/the1812/Popcap-Patches/issues):
+
+| Issue | Problem | Status |
+| --- | --- | --- |
+| [#1](https://github.com/the1812/Popcap-Patches/issues/1) | Peggle Deluxe (Steam): no match | **Fixed.** All checks found; 32-bit full screen and smooth cursor also apply |
+| [#2](https://github.com/the1812/Popcap-Patches/issues/2) | Zuma Deluxe support | **Fixed and played.** Full screen with 3D, smooth cursor, optional stretch |
+| [#3](https://github.com/the1812/Popcap-Patches/issues/3) | Zuma's Revenge (disc): not working | **Unknown.** No game file was attached; use **Copy report** to help |
+| [#4](https://github.com/the1812/Popcap-Patches/issues/4) | Zuma's Revenge (Origin): no match | **Unknown.** Not checked |
+| [#5](https://github.com/the1812/Popcap-Patches/issues/5) | Zuma's Revenge: hi-res not activated | **Fixed and played.** See [High resolution in Zuma's Revenge](#high-resolution-in-zumas-revenge) |
+| [#6](https://github.com/the1812/Popcap-Patches/issues/6) | Peggle (Steam): Unable to load Steam.dll | **Outside this tool.** A Steam problem; see the Peggle note under [Known limits](#known-limits) |
+| [#7](https://github.com/the1812/Popcap-Patches/issues/7) | Peggle: not both full screen and 3D | **Fixed for Zuma Deluxe** (played); the same fix applies to Peggle |
+| [#8](https://github.com/the1812/Popcap-Patches/issues/8) | Bejeweled Twist (Japanese): no match | **Fixed.** Both video checks found |
+| [#9](https://github.com/the1812/Popcap-Patches/issues/9) | "Too many matches in data" | **Addressed.** The tool now searches only game code and requires one match; no file was attached to confirm |
+| [#10](https://github.com/the1812/Popcap-Patches/issues/10) | Chuzzle: no match | **Fixed.** Video memory check found (its message is spelled "enought") |
+
+"Fixed" without "played" means the game file was checked and patched by the tool, but nobody has played the patched game yet.
+
 ## Zuma Deluxe in full screen
 
 Zuma Deluxe and other games built on the older PopCap framework had two full-screen problems on Windows 10 and 11, and the tool now fixes both without any wrapper DLL:
