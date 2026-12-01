@@ -33,7 +33,7 @@ namespace PopcapPatches.Core
       {
         foreach (var pattern in new[] { Store, Noped })
         {
-          foreach (int at in pattern.FindAll(file.Data, range.Key, range.Value, 64))
+          foreach (int at in pattern.FindAll(file.Data, range.Key, range.Value, int.MaxValue))
           {
             if (pattern == Store && (file.Data[at + 8] & 0xC0) != 0x80) continue; // mov [reg+disp32], reg8
             if (TestEax.FindAll(file.Data, at - 30, at, 1).Count == 0) continue;

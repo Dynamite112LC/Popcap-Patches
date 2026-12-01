@@ -35,7 +35,7 @@ namespace PopcapPatches.Core
       StretchPatch found = null;
       foreach (var range in file.Game.CodeRanges(file.Data.Length))
       {
-        foreach (int at in Letterbox.FindAll(file.Data, range.Key, range.Value, 4))
+        foreach (int at in Letterbox.FindAll(file.Data, range.Key, range.Value, int.MaxValue))
         {
           // The width field must be the same in the store and the subtraction.
           int width = BitConverter.ToInt32(file.Data, at + 22);
@@ -43,7 +43,7 @@ namespace PopcapPatches.Core
           if (found != null) return null;
           found = new StretchPatch { Offset = at, YField = BitConverter.ToInt32(file.Data, at + 12), WidthField = width };
         }
-        foreach (int at in Stretched.FindAll(file.Data, range.Key, range.Value, 4))
+        foreach (int at in Stretched.FindAll(file.Data, range.Key, range.Value, int.MaxValue))
         {
           if (found != null) return null;
           found = new StretchPatch

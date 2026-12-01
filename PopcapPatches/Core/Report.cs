@@ -112,9 +112,11 @@ namespace PopcapPatches.Core
     static IEnumerable<string> MessageReferences(GameFile file, CheckKind kind)
     {
       var lines = new List<string>();
-      byte[] message = Encoding.ASCII.GetBytes(CheckFinder.Messages[kind]);
-      int at = file.Game.Start;
       int strings = 0;
+      foreach (string text in CheckFinder.Messages[kind])
+      {
+      byte[] message = Encoding.ASCII.GetBytes(text);
+      int at = file.Game.Start;
       while ((at = ByteSearch.IndexOf(file.Data, message, at, file.GameEnd)) >= 0 && lines.Count < 6)
       {
         strings++;
@@ -134,6 +136,7 @@ namespace PopcapPatches.Core
           }
         }
         at++;
+      }
       }
       if (strings == 0) lines.Add("message text not present in this game");
       return lines;

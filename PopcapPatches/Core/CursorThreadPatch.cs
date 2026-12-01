@@ -43,36 +43,49 @@ namespace PopcapPatches.Core
       byte[] d = file.Data;
       var ranges = file.Game.CodeRanges(d.Length);
 
-      int? flag = null;
+      // The framework's cursor routine sets the flag in two places, so the right
+      // offset appears at least twice. Unrelated code with the same shape (Peggle
+      // has one storing to 0x9C) appears once and is ignored.
+      var counts = new Dictionary<int, int>();
       foreach (var range in ranges)
       {
-        foreach (int at in SetsDirtyFlag.FindAll(d, range.Key, range.Value, 8))
+        foreach (int at in SetsDirtyFlag.FindAll(d, range.Key, range.Value, int.MaxValue))
         {
           int value = BitConverter.ToInt32(d, at + 11);
-          if (flag != null && flag != value) return null; // the framework's two uses must agree
-          flag = value;
+          counts[value] = counts.TryGetValue(value, out int n) ? n + 1 : 1;
         }
       }
-      if (flag == null) return null;
+      var repeated = new List<int>();
+      foreach (var pair in counts) if (pair.Value >= 2) repeated.Add(pair.Key);
+      if (repeated.Count != 1) return null;
+      int? flag = repeated[0];
 
       var found = new List<CursorThreadPatch>();
       foreach (var range in ranges)
       {
-        foreach (int at in Decision.FindAll(d, range.Key, range.Value, 64))
+        foreach (int at in Decision.FindAll(d, range.Key, range.Value, int.MaxValue))
         {
           int jump = at + 5;
           int length = d[jump + 1];
           if (d[at + 4] < 0xC0 || length < 12 || length > 64) continue;   // register compare, room for the new code
           if (SleepTen.FindAll(d, jump, jump + 2 + length + 60, 1).Count == 0) continue;
-          if (IndirectCall.FindAll(d, at - 30, at, 1).Count == 0) continue;
+          if (IndirectCall.FindAll(d, at - 48, at, 1).Count == 0) continue;   // the timeGetTime call (33 bytes back in Peggle)
           int store = jump + 2 + length;
-          if (MaskedPattern.Parse("8B 8E").FindAll(d, store, store + 20, 1).Count == 0) continue; // app is in esi
+          if (!LoadsFromEsi(d, store, store + 20)) continue;                   // the store branch addresses the app through esi
           var patch = new CursorThreadPatch { Offset = jump, BranchLength = length, DirtyFlag = flag.Value };
           patch.IsPatched = ByteSearch.StartsWith(d, patch.BranchStart, patch.NewBranch());
           found.Add(patch);
         }
       }
       return found.Count == 1 ? found[0] : null;
+    }
+
+    /// <summary>mov r32, [esi+disp32] anywhere in the range (Zuma uses ecx, Peggle eax).</summary>
+    static bool LoadsFromEsi(byte[] d, int from, int to)
+    {
+      for (int i = from; i + 1 < to && i + 1 < d.Length; i++)
+        if (d[i] == 0x8B && (d[i + 1] & 0xC7) == 0x86) return true;
+      return false;
     }
 
     /// <summary>mov byte [esi+flag], 1 ; jmp short to the store branch ; no-ops.</summary>
